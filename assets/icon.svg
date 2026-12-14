@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <!-- Deep obsidian background gradient -->
+    <linearGradient id="bgGrad" x1="36" y1="24" x2="480" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1221"/>
+      <stop offset="52%" stop-color="#0F1B33"/>
+      <stop offset="100%" stop-color="#090D18"/>
+    </linearGradient>
+
+    <!-- Ambient aurora glows -->
+    <radialGradient id="glowCyan" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(132 128) rotate(35) scale(270 240)">
+      <stop offset="0%" stop-color="#00E5C3" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#3370FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0B1221" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(390 385) rotate(-30) scale(240 220)">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.36"/>
+      <stop offset="55%" stop-color="#3370FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#090D18" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Primary Lark-to-AI brand gradient -->
+    <linearGradient id="brandGrad" x1="90" y1="80" x2="430" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F0C8"/>
+      <stop offset="48%" stop-color="#3370FF"/>
+      <stop offset="100%" stop-color="#9B6BFF"/>
+    </linearGradient>
+
+    <!-- Document glass card gradient -->
+    <linearGradient id="docFill" x1="112" y1="92" x2="348" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1A2948" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0F1A30" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="docStroke" x1="112" y1="92" x2="348" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5CF5DC" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#5B8BFF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#A78BFA" stop-opacity="0.45"/>
+    </linearGradient>
+
+    <!-- Highlight selection bar -->
+    <linearGradient id="highlightGrad" x1="146" y1="242" x2="306" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00F0C8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#3370FF" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <!-- Comment bubble gradient -->
+    <linearGradient id="bubbleGrad" x1="252" y1="226" x2="436" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00E5C3"/>
+      <stop offset="48%" stop-color="#2F6BFF"/>
+      <stop offset="100%" stop-color="#7C4DFF"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow -->
+    <filter id="shadowSoft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#020617" flood-opacity="0.55"/>
+    </filter>
+    <filter id="sparkGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer rounded squircle container -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bgGrad)"/>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#glowCyan)"/>
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#glowViolet)"/>
+  <rect x="21.5" y="21.5" width="469" height="469" rx="110.5" stroke="url(#brandGrad)" stroke-opacity="0.35" stroke-width="3"/>
+
+  <!-- Subtle orbital websocket pulse arcs -->
+  <path d="M88 192 C110 104, 212 62, 312 86" stroke="url(#brandGrad)" stroke-opacity="0.32" stroke-width="3" stroke-linecap="round" stroke-dasharray="8 10"/>
+  <circle cx="318" cy="88" r="5" fill="#00F0C8" filter="url(#sparkGlow)"/>
+  <path d="M418 220 C432 162, 404 112, 356 94" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Lark-inspired geometric wing accent behind document -->
+  <path d="M100 162 L182 118 L156 196 L100 162 Z" fill="url(#brandGrad)" fill-opacity="0.22"/>
+
+  <!-- Document card with folded corner -->
+  <g filter="url(#shadowSoft)">
+    <path d="M114 128 C114 108.1 130.1 92 150 92 H268 L342 166 V374 C342 393.9 325.9 410 306 410 H150 C130.1 410 114 393.9 114 374 V128 Z"
+          fill="url(#docFill)" stroke="url(#docStroke)" stroke-width="3"/>
+    <!-- Folded corner triangle -->
+    <path d="M268 92 V146 C268 157 277 166 288 166 H342 L268 92 Z"
+          fill="#253A63" fill-opacity="0.88" stroke="url(#docStroke)" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Document content lines -->
+  <!-- Heading bar -->
+  <rect x="148" y="142" width="88" height="14" rx="7" fill="url(#brandGrad)" fill-opacity="0.9"/>
+  <!-- Normal paragraph line -->
+  <rect x="148" y="178" width="152" height="10" rx="5" fill="#94A3B8" fill-opacity="0.42"/>
+  <rect x="148" y="200" width="124" height="10" rx="5" fill="#94A3B8" fill-opacity="0.32"/>
+
+  <!-- Selected / highlighted passage (inline quote anchor) -->
+  <rect x="142" y="226" width="166" height="44" rx="10" fill="url(#highlightGrad)" stroke="#00F0C8" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="142" y="226" width="5" height="44" rx="2.5" fill="#00F0C8"/>
+  <rect x="158" y="238" width="134" height="8.5" rx="4.25" fill="#E2E8F0" fill-opacity="0.9"/>
+  <rect x="158" y="253" width="96" height="8.5" rx="4.25" fill="#99F6E4" fill-opacity="0.85"/>
+
+  <!-- Lower paragraph lines -->
+  <rect x="148" y="294" width="110" height="10" rx="5" fill="#94A3B8" fill-opacity="0.3"/>
+  <rect x="148" y="316" width="86" height="10" rx="5" fill="#94A3B8" fill-opacity="0.22"/>
+  <rect x="148" y="348" width="66" height="10" rx="5" fill="#64748B" fill-opacity="0.22"/>
+
+  <!-- Live glowing connector from highlighted passage to AI comment bubble -->
+  <path d="M308 248 H332 C346 248 352 256 352 268" stroke="#00F0C8" stroke-width="3.5" stroke-linecap="round" filter="url(#sparkGlow)"/>
+  <circle cx="308" cy="248" r="5" fill="#00F0C8"/>
+
+  <!-- Floating AI Comment Bubble (front right) -->
+  <g filter="url(#shadowSoft)">
+    <path d="M262 276 C262 254 280 236 302 236 H392 C414 236 432 254 432 276 V346 C432 368 414 386 392 386 H334 L290 416 C285 419.4 278 415.8 278 409.6 V386 H302 C280 386 262 368 262 346 V276 Z"
+          fill="url(#bubbleGrad)"/>
+    <!-- Crisp inner highlight ring -->
+    <path d="M302 238.5 H392 C412.6 238.5 429.5 255.4 429.5 276 V346 C429.5 366.6 412.6 383.5 392 383.5 H333.2 L288.6 413.9 C285.3 416.1 280.5 413.7 280.5 409.6 V383.5 H302 C281.4 383.5 264.5 366.6 264.5 346 V276 C264.5 255.4 281.4 238.5 302 238.5 Z"
+          stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="2.5"/>
+  </g>
+
+  <!-- Crisp AI 4-point Spark + "@" signal inside bubble -->
+  <g filter="url(#sparkGlow)">
+    <!-- Large AI star -->
+    <path d="M352 268 C354 294 362 302 388 304 C362 306 354 314 352 340 C350 314 342 306 316 304 C342 302 350 294 352 268 Z"
+          fill="#FFFFFF"/>
+    <!-- Small companion spark -->
+    <path d="M394 268 C395 277 398 280 407 281 C398 282 395 285 394 294 C393 285 390 282 381 281 C390 280 393 277 394 268 Z"
+          fill="#A7F3D0"/>
+    <!-- Typing / live dots below spark -->
+    <circle cx="326" cy="356" r="5" fill="#FFFFFF" fill-opacity="0.92"/>
+    <circle cx="348" cy="356" r="5" fill="#FFFFFF" fill-opacity="0.72"/>
+    <circle cx="370" cy="356" r="5" fill="#FFFFFF" fill-opacity="0.52"/>
+  </g>
+</svg>
