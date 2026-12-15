@@ -53,7 +53,9 @@ export interface CommentContext {
   quote?: string;
   /** 评论线程中的全部回复（按时间顺序）。 */
   replies: CommentReplyItem[];
-  /** 本次触发事件对应的最新一条回复正文。 */
+  status?: "matched" | "missing" | "empty" | "incomplete";
+  target?: CommentReplyItem;
+  /** 仅本次触发回复的正文。 */
   latestText: string;
 }
 
@@ -63,10 +65,22 @@ export interface DocumentSnapshot {
   title?: string;
   url: string;
   rawContent?: string;
+  readStatus?: "empty" | "unavailable";
+  anchorText?: string;
+  revision?: number;
+  blocks?: { id: string; text: string }[];
 }
+
+export interface ChangePlan {
+  revision: number;
+  edits: { blockId: string; before: string; after: string }[];
+}
+
+export class ReplyRejected extends Error {}
 
 export interface LarkDocBot {
   readonly appId: string;
+  connect?(): void;
   getConnectionState(): BotConnectionState;
   getIdentity(): Promise<BotIdentity>;
   /** 拉取评论详情（划词原文 + 回复链）。 */
@@ -75,7 +89,18 @@ export interface LarkDocBot {
   getDocumentSnapshot(
     fileToken: string,
     fileType: LarkFileType,
+    includeEditableBlocks?: boolean,
+    selection?: Pick<CommentContext, "quote" | "contentAnchorId">,
   ): Promise<DocumentSnapshot>;
+  applyChanges?(
+    fileToken: string,
+    plan: ChangePlan,
+    requestId: string,
+  ): Promise<number | undefined>;
+  sendChunk?(
+    comment: IncomingDocComment,
+    text: string,
+  ): Promise<string | undefined>;
   /** 在原评论下回复文本；超过飞书单条评论上限时自动按段落分条发送。 */
   replyToComment(comment: IncomingDocComment, text: string): Promise<void>;
   /** 给评论根回复添加/移除飞书原生 Typing 表情。 */

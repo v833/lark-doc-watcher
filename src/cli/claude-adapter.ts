@@ -86,7 +86,10 @@ export class ClaudeAdapter implements CliAdapter {
   buildArgs(_prompt: string): string[] {
     // 提示词由 Runner 写入 stdin（UTF-8），绕过 Windows 32KB 命令行长度上限。
     return [
-      "--dangerously-skip-permissions",
+      "--tools",
+      "",
+      "--strict-mcp-config",
+      "--disable-slash-commands",
       "-p",
       "--output-format",
       "stream-json",
@@ -115,6 +118,7 @@ export class ClaudeAdapter implements CliAdapter {
       return [];
     }
 
+    if (!isRecord(event)) return [];
     const sessionId =
       typeof event.session_id === "string" ? event.session_id : undefined;
 
@@ -162,10 +166,14 @@ export class ClaudeAdapter implements CliAdapter {
 
     if (event.type !== "result") return [];
 
-    if (event.is_error) {
+    if (
+      event.is_error ||
+      (event.subtype !== undefined && event.subtype !== "success")
+    ) {
       return [
         {
           type: "error",
+          cancelled: /cancel|abort/i.test(String(event.subtype)),
           message:
             typeof event.result === "string"
               ? event.result

@@ -44,15 +44,14 @@ function normalizeFileType(value: unknown): LarkFileType | undefined {
 }
 
 export interface StartLarkDocBotOptions {
+  deferConnect?: boolean;
   appId: string;
   appSecret: string;
   onComment: (comment: IncomingDocComment, bot: LarkDocBot) => Promise<void>;
   onConnectionState?: (state: BotConnectionState) => void;
 }
 
-export function startLarkDocBot(
-  options: StartLarkDocBotOptions,
-): LarkDocBot {
+export function startLarkDocBot(options: StartLarkDocBotOptions): LarkDocBot {
   const { appId, appSecret, onComment, onConnectionState } = options;
   let connectionState: BotConnectionState = "connecting";
   const setConnectionState = (state: BotConnectionState) => {
@@ -87,16 +86,17 @@ export function startLarkDocBot(
       };
     },
 
-    getCommentContext: api.getCommentContext,
-    getDocumentSnapshot: api.getDocumentSnapshot,
-    replyToComment: api.replyToComment,
-    setCommentWorking: api.setCommentWorking,
+    ...api,
 
     close() {
       if (closed) return;
       closed = true;
       try {
-        (wsClient as unknown as { close?: (opts?: { force?: boolean }) => void })?.close?.({
+        (
+          wsClient as unknown as {
+            close?: (opts?: { force?: boolean }) => void;
+          }
+        )?.close?.({
           force: true,
         });
       } catch {
@@ -138,9 +138,13 @@ export function startLarkDocBot(
     onError: () => setConnectionState("failed"),
   });
 
-  void wsClient
-    .start({ eventDispatcher: dispatcher })
-    .catch(() => setConnectionState("failed"));
+  bot.connect = () => {
+    if (!closed)
+      void wsClient!
+        .start({ eventDispatcher: dispatcher })
+        .catch(() => setConnectionState("failed"));
+  };
+  if (!options.deferConnect) bot.connect();
 
   return bot;
 }

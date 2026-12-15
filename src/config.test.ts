@@ -63,16 +63,25 @@ describe("loadLarkWatcherConfig", () => {
     const configPath = join(createTempDir(), "bots.json");
     const bot = { name: "测试", appIdEnv: "ID", appSecretEnv: "SECRET" };
     for (const engine of ["pi", "claude"]) {
-      writeFileSync(configPath, JSON.stringify({
-        cli: { engine },
-        bots: [
-          { ...bot, id: "default" },
-          { ...bot, id: "reviewer", engine: "pi" },
-          { ...bot, id: "qa", engine: "codex" },
-        ],
-      }));
-      const config = loadLarkWatcherConfig({ configPath, env: { ID: "id", SECRET: "secret" } });
-      assert.deepEqual(config.bots.map((b) => b.engine), [engine, "pi", "codex"]);
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          cli: { engine },
+          bots: [
+            { ...bot, id: "default" },
+            { ...bot, id: "reviewer", engine: "pi" },
+            { ...bot, id: "qa", engine: "codex" },
+          ],
+        }),
+      );
+      const config = loadLarkWatcherConfig({
+        configPath,
+        env: { ID: "id", SECRET: "secret" },
+      });
+      assert.deepEqual(
+        config.bots.map((b) => b.engine),
+        [engine, "pi", "codex"],
+      );
     }
   });
 
@@ -100,6 +109,34 @@ describe("loadLarkWatcherConfig", () => {
     );
   });
 
+  it("单个角色凭证缺失时保留其他角色及调度策略", () => {
+    const configPath = join(createTempDir(), "bots.json");
+    const role = {
+      id: "ok",
+      name: "test",
+      appIdEnv: "ID",
+      appSecretEnv: "SECRET",
+      session: { scope: "thread" },
+      editMode: "approval",
+      thinking: "high",
+    };
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        scheduler: { maxConcurrency: 2 },
+        bots: [role, { ...role, id: "missing", appSecretEnv: "NOT_SET" }],
+      }),
+    );
+    const cfg = loadLarkWatcherConfig({
+      configPath,
+      env: { ID: "id", SECRET: "test" },
+    });
+    assert.equal(cfg.bots.length, 1);
+    assert.equal(cfg.bots[0]?.session?.scope, "thread");
+    assert.equal(cfg.bots[0]?.editMode, "approval");
+    assert.equal(cfg.scheduler?.maxConcurrency, 2);
+    assert.equal(cfg.scheduler?.documentWriteConcurrency, 1);
+  });
   it("缺少必需凭证环境变量时报错", () => {
     const dir = createTempDir();
     const cfgPath = join(dir, "bots.json");

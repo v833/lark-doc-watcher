@@ -9,7 +9,31 @@ import { z } from "zod";
 import { CLI_ENGINES, type CliEngineId } from "./cli/types.js";
 import type { LarkFileType } from "./lark/types.js";
 
+const positive = z.number().int().positive().max(2147483647);
+export const schedulerSchema = z.object({
+  maxConcurrency: positive.default(4),
+  maxConcurrencyPerBot: positive.default(2),
+  documentWriteConcurrency: z.literal(1).default(1),
+  maxQueueSize: positive.default(200),
+  queueTimeoutMs: positive.default(600000),
+});
+const roleOptions = z.object({
+  session: z
+    .object({
+      scope: z
+        .enum(["none", "document", "thread", "user-document"])
+        .default("document"),
+      ttlHours: positive.default(72),
+      maxTurns: positive.default(30),
+    })
+    .optional(),
+  model: z.string().trim().min(1).optional(),
+  thinking: z.enum(["low", "medium", "high"]).optional(),
+  editMode: z.enum(["direct", "approval", "suggest"]).optional(),
+  timeoutMs: positive.optional(),
+});
 const BotEntrySchema = z.object({
+  ...roleOptions.shape,
   id: z.string().trim().min(1, "bot id 不能为空"),
   name: z.string().trim().min(1, "bot 名称不能为空"),
   appIdEnv: z.string().trim().min(1, "appIdEnv 不能为空"),
@@ -27,6 +51,7 @@ const BotEntrySchema = z.object({
 const WatcherFileConfigSchema = z.object({
   /** 可选：回退读取外部 .env 文件（如本机 ../agent-os/.env）以复用已有飞书应用凭证。 */
   envFallbackPath: z.string().trim().optional(),
+  scheduler: schedulerSchema.prefault({}),
   statePath: z.string().trim().min(1).default("data/lark-watcher-state.json"),
   /** 允许监听的飞书文档类型，默认覆盖 docx / doc。 */
   fileTypes: z
@@ -41,7 +66,7 @@ const WatcherFileConfigSchema = z.object({
     .object({
       engine: z.enum(CLI_ENGINES).default("claude"),
       cwd: z.string().trim().min(1).default("."),
-      timeoutMs: z.number().int().min(5_000).default(300_000),
+      timeoutMs: positive.min(5_000).default(300_000),
       proxy: z.string().trim().optional(),
     })
     .default({
@@ -77,7 +102,7 @@ const WatcherFileConfigSchema = z.object({
     }),
 });
 
-export interface LarkBotConfig {
+export interface LarkBotConfig extends z.infer<typeof roleOptions> {
   id: string;
   name: string;
   appId: string;
@@ -91,6 +116,7 @@ export interface LarkBotConfig {
 }
 
 export interface LarkWatcherConfig {
+  scheduler?: Partial<z.infer<typeof schedulerSchema>>;
   statePath: string;
   fileTypes: LarkFileType[];
   reuseSession: boolean;
@@ -168,16 +194,19 @@ export function loadLarkWatcherConfig(options?: {
     undefined;
 
   const bots: LarkBotConfig[] = [];
+  const missingCredentials: string[] = [];
   for (const entry of parsed.bots) {
     if (!entry.enabled) continue;
     const appId = mergedEnv[entry.appIdEnv]?.trim();
     const appSecret = mergedEnv[entry.appSecretEnv]?.trim();
     if (!appId || !appSecret) {
-      throw new Error(
-        `Bot "${entry.id}" 缺少飞书凭证环境变量: ${entry.appIdEnv} / ${entry.appSecretEnv}`,
+      missingCredentials.push(
+        `Bot "${entry.id}" 缺少飞书凭证环境变量 ${entry.appIdEnv} / ${entry.appSecretEnv}`,
       );
+      continue;
     }
     bots.push({
+      ...roleOptions.parse(entry),
       id: entry.id,
       name: entry.name,
       appId,
@@ -196,16 +225,25 @@ export function loadLarkWatcherConfig(options?: {
   }
 
   if (bots.length === 0) {
-    throw new Error("config/bots.json 中没有 enabled=true 的飞书 Bot");
+    throw new Error(
+      missingCredentials.join("\n") ||
+        "config/bots.json 中没有 enabled=true 的飞书 Bot",
+    );
   }
+  for (const message of missingCredentials)
+    console.warn("[跳过未配置的机器人]", message);
 
   const rawTimeout = mergedEnv.CLI_TIMEOUT_MS?.trim();
   const timeoutMs =
-    rawTimeout && /^\d+$/.test(rawTimeout) && Number(rawTimeout) >= 5_000
+    rawTimeout &&
+    /^\d+$/.test(rawTimeout) &&
+    Number(rawTimeout) >= 5_000 &&
+    Number(rawTimeout) <= 2147483647
       ? Number(rawTimeout)
       : parsed.cli.timeoutMs;
 
   return {
+    scheduler: parsed.scheduler,
     statePath: resolvePathFromBase(baseDir, parsed.statePath),
     fileTypes: parsed.fileTypes,
     reuseSession: parsed.reuseSession,

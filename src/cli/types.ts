@@ -33,7 +33,8 @@ export type CliEvent =
       sessionId?: string;
       stats?: CliRunStats;
     }
-  | { type: "error"; message: string; sessionId?: string };
+  | { type: "retry" | "turn_start" }
+  | { type: "error"; message: string; sessionId?: string; cancelled?: boolean };
 
 export interface CliRunResult {
   answer: string;

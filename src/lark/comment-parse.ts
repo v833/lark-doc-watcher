@@ -38,11 +38,17 @@ export function splitLarkCommentChunks(
 ): string[] {
   const normalized = text.trim();
   if (!normalized) return [""];
-  if (normalized.length <= LARK_COMMENT_LIMIT && normalized.length <= maxLength) {
+  if (
+    normalized.length <= LARK_COMMENT_LIMIT &&
+    normalized.length <= maxLength
+  ) {
     return [normalized];
   }
 
-  const effectiveLimit = Math.max(20, Math.min(maxLength, LARK_COMMENT_LIMIT - 20));
+  const effectiveLimit = Math.max(
+    20,
+    Math.min(maxLength, LARK_COMMENT_LIMIT - 20),
+  );
   const rawChunks: string[] = [];
   let remaining = normalized;
 
@@ -122,9 +128,13 @@ export function parseRawReplies(rawReplies: unknown): CommentReplyItem[] {
       typeof item.create_time === "number" ? item.create_time : undefined;
 
     const extra = isRecord(item.extra) ? item.extra : undefined;
-    const rawImages = extra && Array.isArray(extra.image_list) ? extra.image_list : [];
+    const rawImages =
+      extra && Array.isArray(extra.image_list) ? extra.image_list : [];
     const imageList = rawImages
-      .filter((img): img is string => typeof img === "string" && img.trim().length > 0)
+      .filter(
+        (img): img is string =>
+          typeof img === "string" && img.trim().length > 0,
+      )
       .map((img) => img.trim());
 
     replies.push({
@@ -168,11 +178,8 @@ export function parseLarkCommentContext(
 
   const matchedReply = targetReplyId
     ? replies.find((r) => r.replyId === targetReplyId)
-    : undefined;
-  const latestText =
-    matchedReply?.text ||
-    replies[replies.length - 1]?.text ||
-    "";
+    : replies[0];
+  const latestText = matchedReply?.text.trim() ?? "";
 
   return {
     commentId,
@@ -181,5 +188,11 @@ export function parseLarkCommentContext(
     ...(quote ? { quote } : {}),
     replies,
     latestText,
+    target: matchedReply,
+    status: !matchedReply
+      ? "missing"
+      : latestText && !/^(?:@(?:ou_[\w-]+|成员)\s*)+$/.test(latestText)
+        ? "matched"
+        : "empty",
   };
 }

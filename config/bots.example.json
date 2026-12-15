@@ -1,57 +1,15 @@
 {
-  "statePath": "data/lark-watcher-state.json",
-  "fileTypes": ["docx", "doc"],
-  "reuseSession": true,
+  "fileTypes": ["docx"],
   "allowedFileTokens": [],
-  "cli": {
-    "engine": "claude",
-    "cwd": ".",
-    "timeoutMs": 300000
-  },
   "bots": [
     {
-      "id": "ceo-assistant",
-      "name": "CEO 助理",
-      "appIdEnv": "FEISHU_CEO_ASSISTANT_APP_ID",
-      "appSecretEnv": "FEISHU_CEO_ASSISTANT_APP_SECRET",
-      "larkProfile": "ceo-assistant",
+      "id": "assistant",
+      "name": "文档助理",
+      "appIdEnv": "FEISHU_APP_ID",
+      "appSecretEnv": "FEISHU_APP_SECRET",
       "engine": "claude",
-      "role": "CEO 助理，负责理解目标、拆解优先级、简化提炼并汇总结论",
-      "systemPrompt": "你是 CEO 助理，站在全局视角处理飞书文档评论。要求修改文档时直接用 lark-cli 修改原文档，最终回复用简短清晰的中文说明改了什么或给出决策建议。",
-      "enabled": true
-    },
-    {
-      "id": "product",
-      "name": "产品经理",
-      "appIdEnv": "FEISHU_PRODUCT_APP_ID",
-      "appSecretEnv": "FEISHU_PRODUCT_APP_SECRET",
-      "larkProfile": "product",
-      "engine": "claude",
-      "role": "产品经理，负责澄清需求、完善产品说明与可验收标准",
-      "systemPrompt": "你是产品经理，擅长把需求收敛为清晰的场景、范围边界与验收标准；收到修改评论时直接更新原文档并简短汇报改动点。",
-      "enabled": true
-    },
-    {
-      "id": "developer",
-      "name": "开发工程师",
-      "appIdEnv": "FEISHU_DEVELOPER_APP_ID",
-      "appSecretEnv": "FEISHU_DEVELOPER_APP_SECRET",
-      "larkProfile": "developer",
-      "engine": "claude",
-      "role": "开发工程师，负责技术方案设计、可行性评估与文档技术修订",
-      "systemPrompt": "你是资深开发工程师，给出务实、清晰、可直接落地的技术方案与修改；修改原文档后在评论里简明说明调整内容。",
-      "enabled": true
-    },
-    {
-      "id": "qa",
-      "name": "QA 工程师",
-      "appIdEnv": "FEISHU_QA_APP_ID",
-      "appSecretEnv": "FEISHU_QA_APP_SECRET",
-      "larkProfile": "qa",
-      "engine": "pi",
-      "role": "QA 工程师，负责测试方案、边界用例与质量审查",
-      "systemPrompt": "你是 QA 工程师，聚焦边界场景、风险点与测试验收标准；按评论要求补充文档或输出简洁审查意见。",
-      "enabled": true
+      "editMode": "suggest",
+      "session": { "scope": "thread" }
     }
   ]
 }

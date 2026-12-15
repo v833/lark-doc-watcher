@@ -20,6 +20,8 @@ export interface RunCliOptions {
   signal?: AbortSignal;
   onEvent?: (event: CliEvent) => void;
   env?: Record<string, string>;
+  safeToRetry?: boolean;
+  flags?: string[];
 }
 
 function isTransientDisconnect(message: string): boolean {
@@ -60,10 +62,11 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
     : adapter.buildArgs(prompt);
   const useStdin = adapter.promptTransport === "stdin";
   if (!useStdin && process.platform === "win32") {
-    const totalChars = [...executable.argsPrefix, ...args].reduce(
-      (sum, arg) => sum + arg.length + 1,
-      0,
-    );
+    const totalChars = [
+      ...executable.argsPrefix,
+      ...(options.flags ?? []),
+      ...args,
+    ].reduce((sum, arg) => sum + arg.length + 1, 0);
     // Windows CreateProcess 命令行上限 32767 字符，超出时给出明确报错而非 spawn 失败。
     if (totalChars > 30_000) {
       return Promise.reject(
@@ -77,7 +80,7 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
   return new Promise<CliRunResult>((resolve, reject) => {
     const child = spawn(
       executable.command,
-      [...executable.argsPrefix, ...args],
+      [...executable.argsPrefix, ...(options.flags ?? []), ...args],
       {
         cwd,
         stdio: useStdin
@@ -159,20 +162,23 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
       const events = adapter.parseEvents(line);
       for (const event of events) {
         onEvent?.(event);
-        if (event.type === "session") {
+        if (event.type === "retry" || event.type === "turn_start") {
+          observedAnswer = undefined;
+          observedComplete = false;
+          observedStats = undefined;
+          if (event.type === "retry" && resultError?.name !== "AbortError")
+            resultError = undefined;
+        } else if (event.type === "session") {
           observedSessionId = event.sessionId;
         } else if (event.type === "result") {
           if (event.sessionId) observedSessionId = event.sessionId;
           if (event.stats) observedStats = { ...observedStats, ...event.stats };
           if (event.answer) observedAnswer = event.answer;
-          if (event.complete) {
-            observedComplete = true;
-            // Pi 内部重试成功时，后续完整回答取代前一次 agent_end 的错误。
-            if (adapter.id === "pi" && event.answer) resultError = undefined;
-          }
+          observedComplete = event.complete;
         } else if (event.type === "error") {
           if (event.sessionId) observedSessionId = event.sessionId;
           resultError = new Error(event.message);
+          if (event.cancelled) resultError.name = "AbortError";
         }
       }
     });
@@ -200,39 +206,46 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
         fail(resultError);
         return;
       }
-      if (
-        sessionId &&
-        adapter.isSessionUnavailable?.(stderr)
-      ) {
+      if (sessionId && adapter.isSessionUnavailable?.(stderr)) {
         fail(new Error(stderr.trim() || "CLI 会话已失效"));
         return;
       }
-      if (code === 0 && (observedComplete || observedAnswer !== undefined)) {
+      if (
+        code === 0 &&
+        observedComplete &&
+        typeof observedAnswer === "string" &&
+        observedAnswer.trim()
+      ) {
         succeed();
         return;
       }
-      const detail = stderr.trim();
-      fail(
-        new Error(
-          detail || `${adapter.displayName} 异常退出（exitCode=${code}）`,
-        ),
+      const error = new Error(
+        stderr.trim() ||
+          `${adapter.displayName} ${code === 0 ? "未收到完整终态及回答" : `异常退出（exitCode=${code}）`}`,
       );
+      if (code === 0) error.name = "IncompleteError";
+      fail(error);
     });
   });
 }
 
 export async function runCli(options: RunCliOptions): Promise<CliRunResult> {
-  const maxRetries = options.adapter.retryOnDisconnect
-    ? TRANSIENT_RETRY_DELAYS_MS.length
-    : 0;
+  const deadline = Date.now() + (options.timeoutMs ?? 300_000);
+  const maxRetries =
+    options.safeToRetry && options.adapter.retryOnDisconnect
+      ? TRANSIENT_RETRY_DELAYS_MS.length
+      : 0;
 
   let attempt = 0;
   while (true) {
     try {
-      return await runSingleAttempt(options);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error("CLI 总时限已到");
+      return await runSingleAttempt({ ...options, timeoutMs: remaining });
     } catch (error) {
       const message = (error as Error).message;
       if (
+        (error as Error).name === "AbortError" ||
         attempt >= maxRetries ||
         options.signal?.aborted ||
         !isTransientDisconnect(message)
@@ -240,6 +253,7 @@ export async function runCli(options: RunCliOptions): Promise<CliRunResult> {
         throw error;
       }
       const delayMs = TRANSIENT_RETRY_DELAYS_MS[attempt]!;
+      if (Date.now() + delayMs >= deadline) throw error;
       attempt += 1;
       console.warn(
         `[CLI] ${options.adapter.displayName} 瞬时断流，${delayMs}ms 后第 ${attempt} 次重试: ${message}`,

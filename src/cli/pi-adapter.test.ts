@@ -79,20 +79,17 @@ describe("Pi CLI", () => {
 describe("Pi lark_doc", () => {
   const call = (input: unknown) => buildDocCall("product", "doc1", input);
 
-  it("固定文档、profile 和 bot 身份，正文只作为转义后的 stdin 传递", () => {
+  it("只允许以指定 profile 和 bot 身份读取当前文档", () => {
     const fetch = call({ command: "fetch", keyword: "方案" });
     assert.deepEqual(fetch.args, [
       "--profile", "product", "docs", "+fetch", "--as", "bot", "--doc", "doc1",
       "--detail", "full", "--scope", "keyword", "--keyword", "方案",
     ]);
-    const update = call({ command: "block_replace", blockId: "b1", content: '@./file\n<img path="@./file"/>' });
-    assert.ok(update.args.includes("+update"));
-    assert.deepEqual(update.args.slice(-2), ["--content", "-"]);
-    assert.equal(update.stdin, '<p>@./file</p><p>&lt;img path="@./file"/&gt;</p>');
-    assert.equal(call({ command: "str_replace", pattern: "旧", content: "新" }).stdin, "新");
+    assert.throws(()=>call({command:'block_replace',blockId:'b1',content:'新文'}));
+    assert.throws(()=>call({command:'str_replace',pattern:'原文',content:'新文'}));
   });
 
-  it("拒绝跨文档、换身份、全文覆盖和缺少定位参数的操作", () => {
+  it("拒绝跨文档、换身份和写操作", () => {
     for (const input of [
       { command: "fetch", doc: "other" }, { command: "fetch", profile: "other" },
       { command: "overwrite", content: "替换" }, { command: "block_delete", blockId: "a,b" },

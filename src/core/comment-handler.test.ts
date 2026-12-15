@@ -4,12 +4,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { LarkBotConfig, LarkWatcherConfig } from "../config.js";
-import type { IncomingDocComment, LarkDocBot } from "../lark/types.js";
+import {
+  ReplyRejected,
+  type IncomingDocComment,
+  type LarkDocBot,
+} from "../lark/types.js";
 import {
   LarkCommentHandler,
   type CommentExecutionRequest,
 } from "./comment-handler.js";
-import { StateStore } from "./state-store.js";
+import { StateStore as Database } from "./state-store.js";
+import { sessionKey } from "./session-manager.js";
+const stores: Database[] = [];
+class StateStore extends Database {
+  constructor(path: string, capacity?: number) {
+    super(path, capacity);
+    stores.push(this);
+  }
+}
 
 const tempDirs: string[] = [];
 
@@ -20,6 +32,7 @@ function createTempStatePath(): string {
 }
 
 afterEach(() => {
+  for (const db of stores.splice(0)) db.close();
   while (tempDirs.length > 0) {
     rmSync(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -61,13 +74,16 @@ class FakeLarkBot implements LarkDocBot {
     };
   }
 
-  async getDocumentSnapshot(fileToken: string, fileType: IncomingDocComment["fileType"]) {
+  async getDocumentSnapshot(
+    fileToken: string,
+    fileType: IncomingDocComment["fileType"],
+  ) {
     return {
       fileToken,
       fileType,
       title: "架构方案",
       url: `https://feishu.cn/docx/${fileToken}`,
-      rawContent: "架构方案全文内容",
+      rawContent: "架构方案全文内容\n原段落文字很长很啰嗦",
     };
   }
 
@@ -110,7 +126,71 @@ function makeWatcherConfig(statePath: string): LarkWatcherConfig {
   };
 }
 
+const event: IncomingDocComment = {
+  eventId: "ev",
+  fileToken: "doc",
+  fileType: "docx",
+  commentId: "c",
+  replyId: "r",
+  senderOpenId: "ou_user",
+  senderUnionId: "",
+  mentionedBot: true,
+};
+
 describe("LarkCommentHandler", () => {
+  it("concurrent-document-write: two roles share the document lock", async () => {
+    const statePath = createTempStatePath();
+    const bot = new FakeLarkBot();
+    let active = 0,
+      peak = 0;
+    const handler = new LarkCommentHandler({
+      config: makeWatcherConfig(statePath),
+      stateStore: new StateStore(statePath),
+      executeAgent: async () => {
+        peak = Math.max(++active, peak);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        active--;
+        return { answer: "ok" };
+      },
+    });
+    await Promise.all(
+      ["qa", "pm"].map((id) =>
+        handler.schedule({ ...makeBotConfig(), id }, bot, event),
+      ),
+    );
+    assert.equal(peak, 1);
+    assert.equal(bot.replies.length, 2);
+  });
+
+  it("partial-reply-failure: restart only sends the remaining chunk", async () => {
+    const statePath = createTempStatePath();
+    const config = makeWatcherConfig(statePath);
+    const bot = new FakeLarkBot();
+    const sent: string[] = [];
+    let runs = 0,
+      fail = true;
+    bot.replyToComment = async (_, text) => {
+      if (fail && text.startsWith("[2/2]")) throw new ReplyRejected("rejected");
+      sent.push(text);
+    };
+    for (const attempt of [1, 2]) {
+      const stateStore = new StateStore(statePath);
+      const handler = new LarkCommentHandler({
+        config,
+        stateStore,
+        executeAgent: async () => {
+          runs++;
+          return { answer: "文".repeat(1200) };
+        },
+      });
+      await handler.schedule(makeBotConfig(), bot, event);
+      assert.equal(sent.length, attempt);
+      assert.equal(runs, 1);
+      fail = false;
+    }
+    assert.ok(sent[0]?.startsWith("[1/2]"));
+    assert.ok(sent[1]?.startsWith("[2/2]"));
+  });
   it("忽略未 @ 机器人评论；收到 @ 评论后挂/摘 Typing、回评论、去重并复用会话", async () => {
     const statePath = createTempStatePath();
     const botConfig = makeBotConfig();
@@ -139,7 +219,10 @@ describe("LarkCommentHandler", () => {
       senderUnionId: "on_user",
       mentionedBot: false,
     };
-    assert.equal(handler.schedule(botConfig, bot, unmentioned, "ou_bot"), undefined);
+    assert.equal(
+      handler.schedule(botConfig, bot, unmentioned, "ou_bot"),
+      undefined,
+    );
 
     // 机器人自己发出的评论事件必须被跳过，防止自我循环。
     const selfComment: IncomingDocComment = {
@@ -148,7 +231,10 @@ describe("LarkCommentHandler", () => {
       senderOpenId: "ou_bot",
       mentionedBot: true,
     };
-    assert.equal(handler.schedule(botConfig, bot, selfComment, "ou_bot"), undefined);
+    assert.equal(
+      handler.schedule(botConfig, bot, selfComment, "ou_bot"),
+      undefined,
+    );
 
     const comment1: IncomingDocComment = {
       eventId: "ev_1",
@@ -164,7 +250,10 @@ describe("LarkCommentHandler", () => {
     const task1 = handler.schedule(botConfig, bot, comment1, "ou_bot");
     assert.ok(task1);
     // 同一事件重复到达应被立即去重。
-    assert.equal(handler.schedule(botConfig, bot, comment1, "ou_bot"), undefined);
+    assert.equal(
+      handler.schedule(botConfig, bot, comment1, "ou_bot"),
+      undefined,
+    );
     await task1;
 
     assert.equal(calls.length, 1);
@@ -173,9 +262,8 @@ describe("LarkCommentHandler", () => {
     assert.ok(calls[0]?.prompt.includes("[你/机器人]"));
     assert.ok(calls[0]?.prompt.includes("[用户] [本次触发]"));
     assert.ok(calls[0]?.prompt.includes("img_123"));
-    assert.ok(calls[0]?.prompt.includes("--profile ceo-assistant --as bot"));
-    assert.ok(calls[0]?.prompt.includes("--command str_replace"));
-    assert.ok(calls[0]?.prompt.includes("--command block_replace"));
+    assert.match(calls[0]!.prompt, /只输出 JSON/);
+    assert.doesNotMatch(calls[0]!.prompt, /docs \+update/);
     assert.deepEqual(bot.workingCalls, [true, false]);
     assert.equal(bot.replies[0]?.text, "已将原段精简为 2 句话。");
 
@@ -207,7 +295,11 @@ describe("LarkCommentHandler", () => {
     const stateStore = new StateStore(statePath);
     const botConfig = makeBotConfig();
     botConfig.engine = "pi";
-    stateStore.setSessionId(botConfig.id, "doc_1", "old-session");
+    const oldKey = sessionKey(makeBotConfig(), {
+      ...event,
+      fileToken: "doc_1",
+    })!;
+    stateStore.remember(oldKey, "old-session");
     const bot = new FakeLarkBot();
     const calls: CommentExecutionRequest[] = [];
     const handler = new LarkCommentHandler({
@@ -220,13 +312,22 @@ describe("LarkCommentHandler", () => {
     });
     for (const [index, fileToken] of ["doc_1", "doc_1", "doc_2"].entries()) {
       await handler.schedule(botConfig, bot, {
-        eventId: `ev_${index}`, fileToken, fileType: "docx", commentId: "c1", replyId: "r1",
-        senderOpenId: "ou_user", senderUnionId: "on_user", mentionedBot: true,
+        eventId: `ev_${index}`,
+        fileToken,
+        fileType: "docx",
+        commentId: "c1",
+        replyId: "r1",
+        senderOpenId: "ou_user",
+        senderUnionId: "on_user",
+        mentionedBot: true,
       });
     }
-    assert.deepEqual(calls.map((c) => c.sessionId), [undefined, "pi-session", undefined]);
-    assert.equal(stateStore.getSessionId(botConfig.id, "doc_1"), "old-session");
-    assert.match(calls[0]!.prompt, /lark_doc/);
+    assert.deepEqual(
+      calls.map((c) => c.sessionId),
+      [undefined, "pi-session", undefined],
+    );
+    assert.equal(stateStore.session(oldKey)?.id, "old-session");
+    assert.match(calls[0]!.prompt, /edits/);
     assert.doesNotMatch(calls[0]!.prompt, /```bash|media-download/);
   });
 
@@ -276,7 +377,7 @@ describe("LarkCommentHandler", () => {
     const statePath = createTempStatePath();
     const botConfig = makeBotConfig();
     const bot = new FakeLarkBot();
-    const store = new StateStore(statePath);
+    const store = new StateStore(statePath, 2);
     const handler = new LarkCommentHandler({
       config: makeWatcherConfig(statePath),
       stateStore: store,
@@ -297,8 +398,7 @@ describe("LarkCommentHandler", () => {
     await handler.schedule(botConfig, bot, comment, "ou_bot");
     assert.equal(bot.replies.length, 1);
 
-    // 写入 2000 条其他事件，把 ceo-assistant:ev_lru 挤出有界去重窗口。
-    for (let i = 0; i < 2_000; i += 1) {
+    for (let i = 0; i < 2; i += 1) {
       store.markEventProcessed(`other:ev_${i}`);
     }
     assert.equal(store.hasProcessedEvent(`${botConfig.id}:ev_lru`), false);
@@ -315,7 +415,8 @@ describe("LarkCommentHandler", () => {
     const botConfig = makeBotConfig();
     const bot = new FakeLarkBot();
     const store = new StateStore(statePath);
-    store.setSessionId(botConfig.id, "doc_2", "expired_sess");
+    const key = sessionKey(botConfig, { ...event, fileToken: "doc_2" })!;
+    store.remember(key, "expired_sess");
 
     const seen: Array<string | undefined> = [];
     const handler = new LarkCommentHandler({
@@ -343,7 +444,7 @@ describe("LarkCommentHandler", () => {
     });
 
     assert.deepEqual(seen, ["expired_sess", undefined]);
-    assert.equal(store.getSessionId(botConfig.id, "doc_2"), "fresh_sess");
+    assert.equal(store.session(key)?.id, "fresh_sess");
     assert.equal(bot.replies[0]?.text, "重建会话成功");
     assert.deepEqual(bot.workingCalls, [true, false]);
   });

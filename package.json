@@ -1,15 +1,15 @@
 {
   "name": "lark-doc-watcher",
-  "version": "0.2.0",
-  "description": "Lark（飞书）云文档多角色评论监听器：通过长连接实时监听文档评论 @机器人，调用本地 AI CLI 修改原文档并回复评论。",
+  "version": "0.3.0",
+  "description": "飞书文档评论助理，在原评论楼回答问题、跟进追问并按需润色正文。",
   "type": "module",
   "scripts": {
-    "start": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "manage": "node dist/scripts/manage.js",
     "dev": "tsx watch --include .env --include config/bots.json src/index.ts",
-    "create-doc": "tsx src/scripts/create-doc.ts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/**/*.test.ts"
+    "typecheck": "tsc --project tsconfig.test.json",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.71.1",
@@ -22,6 +22,6 @@
     "typescript": "^5.9.2"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
   }
 }

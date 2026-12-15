@@ -36,9 +36,15 @@ interface AgyEvent {
 function parseUsage(usage: AgyUsage | undefined): CliRunStats | undefined {
   if (!usage) return undefined;
   return {
-    ...(usage.input_tokens !== undefined ? { inputTokens: usage.input_tokens } : {}),
-    ...(usage.output_tokens !== undefined ? { outputTokens: usage.output_tokens } : {}),
-    ...(usage.total_tokens !== undefined ? { totalTokens: usage.total_tokens } : {}),
+    ...(usage.input_tokens !== undefined
+      ? { inputTokens: usage.input_tokens }
+      : {}),
+    ...(usage.output_tokens !== undefined
+      ? { outputTokens: usage.output_tokens }
+      : {}),
+    ...(usage.total_tokens !== undefined
+      ? { totalTokens: usage.total_tokens }
+      : {}),
     ...(usage.cache_read_tokens !== undefined
       ? { cacheReadTokens: usage.cache_read_tokens }
       : {}),
@@ -52,14 +58,18 @@ export class AgyAdapter implements CliAdapter {
   readonly promptTransport = "arg" as const;
 
   constructor(
-    private readonly printTimeout = process.env.AGY_PRINT_TIMEOUT?.trim() || "15m",
+    private readonly printTimeout = process.env.AGY_PRINT_TIMEOUT?.trim() ||
+      "15m",
   ) {}
 
   buildArgs(prompt: string): string[] {
     return [
       "--print-timeout",
       this.printTimeout,
-      "--dangerously-skip-permissions",
+      "--mode",
+      "plan",
+      "--sandbox",
+      "--disable-slash-commands",
       "-p",
       prompt,
       "--output-format",
@@ -68,17 +78,7 @@ export class AgyAdapter implements CliAdapter {
   }
 
   buildResumeArgs(prompt: string, sessionId: string): string[] {
-    return [
-      "--conversation",
-      sessionId,
-      "--print-timeout",
-      this.printTimeout,
-      "--dangerously-skip-permissions",
-      "-p",
-      prompt,
-      "--output-format",
-      "stream-json",
-    ];
+    return ["--conversation", sessionId, ...this.buildArgs(prompt)];
   }
 
   isSessionUnavailable(message: string): boolean {
@@ -86,8 +86,7 @@ export class AgyAdapter implements CliAdapter {
     return (
       /(?:session|conversation)[^\n]*(?:not found|could not find|does not exist|expired|invalid|unknown)/.test(
         text,
-      ) ||
-      /no (?:such |active )?(?:session|conversation)\b/.test(text)
+      ) || /no (?:such |active )?(?:session|conversation)\b/.test(text)
     );
   }
 
@@ -99,6 +98,7 @@ export class AgyAdapter implements CliAdapter {
       return [];
     }
 
+    if (!raw || typeof raw !== "object") return [];
     const events: CliEvent[] = [];
     const sessionId =
       raw.conversation_id ??
@@ -130,11 +130,16 @@ export class AgyAdapter implements CliAdapter {
     if (raw.event === "result" && raw.result) {
       const result = raw.result;
       const errorMessage = result.error ?? raw.error;
-      const isErrorStatus = /error|failure|cancel/i.test(result.status ?? "");
-      if (errorMessage || isErrorStatus || (result.response === undefined && result.status)) {
+      if (
+        errorMessage ||
+        !/^(success|completed)$/i.test(result.status ?? "") ||
+        typeof result.response !== "string"
+      ) {
         events.push({
           type: "error",
-          message: errorMessage ?? `agy 执行未完成（${result.status ?? "failed"}）`,
+          cancelled: /cancel|abort/i.test(result.status ?? ""),
+          message:
+            errorMessage ?? `agy 执行未完成（${result.status ?? "failed"}）`,
           ...(sessionId ? { sessionId } : {}),
         });
       } else {

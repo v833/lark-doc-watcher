@@ -1,174 +1,90 @@
-<p align="center">
-  <img src="./assets/banner.svg" alt="Lark Doc Watcher — Comment @bot in Lark Docs, Watch AI Rewrite It Live" width="100%" />
-</p>
+# Lark Doc Watcher · 飞书文档评论助理
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22" />
-  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Lark_SDK-WebSocket_Long_Conn-00D6B9?style=flat-square&logoColor=white" alt="Lark WebSocket" />
-  <img src="https://img.shields.io/badge/Engines-Claude%20%7C%20Codex%20%7C%20Agy%20%7C%20Pi-7C4DFF?style=flat-square" alt="Multi-Engine AI" />
-  <img src="https://img.shields.io/badge/License-MIT-0EA5E9?style=flat-square" alt="MIT License" />
-</p>
+在飞书文档评论中 @ 助理，直接在原评论楼里问问题、追问或润色选中的文字。新示例配置只需要一个机器人，按评论楼续聊，默认只回复。
 
-<p align="center">
-  <strong>把你的 AI 研发团队直接搬进 Lark / 飞书云文档的评论区。</strong><br />
-  选中一段文字 → 评论 <code>@PM 简化成两条要点</code> → 毫秒级触发 → 原地无损改写文档并回写评论。
-</p>
+- @文档助理 这里说的“工作日”包括周末吗？
+- @文档助理 把这段改得更容易懂。
+- @文档助理 再短一点，保留生效日期。
 
----
+[产品规划和验收场景](PRODUCT.md) · [单助理配置示例](config/bots.example.json)
 
-## ✨ 为什么做它？
+## 开始使用
 
-传统用 AI 改文档，你得：**复制原文 → 切到聊天窗 → 贴背景 → 拿结果 → 贴回文档 → 重调排版**。
-
-用 **Lark Doc Watcher**，整条链路被压扁成 **1 个动作**：
-
-| 维度 | 传统复制粘贴流 | **Lark Doc Watcher** |
-| :--- | :--- | :--- |
-| **触发方式** | 手动复制粘贴上下文 | 直接在飞书文档**划词评论 `@PM` / `@助理` / `@FE` / `@QA`** |
-| **实时性** | 人工来回切换 | 飞书官方 **WebSocket 长连接**，**0 轮询、0 公网 IP、0 限流** |
-| **文档改写** | 覆盖整段易毁格式/图片 | 基于 `content_anchor_id` + `lark-cli docs +update` **精准块级改写**，保护图片与评论 |
-| **反馈体验** | 干等无状态 | 收到评论自动挂原生 **`Typing`（输入中）表情** → 改完自动**评论回复改动摘要** → 摘表情 |
-| **多轮上下文** | 每次重新喂背景 | 按 `(角色, 文档)` **持久化 CLI 会话**，同文档追评自动续聊，会话失效自动自愈重建 |
-
----
-
-## ⚡ 核心特性
-
-- **多角色独立路由（参照 Agent-OS 团队模型）**：一个进程同时托管多台飞书 Bot（如 `PM`、`助理`、`FE`、`QA`），各自拥有独立职责、系统提示词、工作目录与执行引擎（`claude` / `codex` / `agy` / `pi`）。
-- **深度评论上下文还原**：
-  - 绕过飞书新版划词局部评论 `fileComment.get` 404 (`1069307`) 坑，优先通过 `fileComment.list` + 长楼层自动 `fileCommentReply.list` 分页拉取完整对话；
-  - 自动提取**划词引用原文 (`quote`)**、**正文锚点 ID (`content_anchor_id`)**、**配图列表 (`image_list`)**，并在对话历史中清晰标注 `[用户]` vs `[你/机器人]`。
-- **超长回复自动分段**：超过飞书单条评论 1000 字上限时，自动按段落/换行/句末标点切分，附带 `[1/N]` 序号逐条回复，不静默截断丢内容。
-- **工程级可靠性**：
-  - **防死循环**：严格过滤 `senderOpenId === selfOpenId` 自触发事件 + 有界事件去重持久化；
-  - **并发安全**：按 `(botId, fileToken)` 串行排队，避免同文档并发写冲突；
-  - **原子落盘**：Zod 校验 + `tmp + rename` 原子写入状态文件；
-  - **Windows 原生无 shell 调度**：自动解析 `claude.exe` / 独立版 `codex.exe` / `pi` / `lark-cli` 真实入口，全程 `shell: false` + UTF-8 `stdin` 传递长上下文，彻底绕过 Windows 32KB 命令行限制。
-
----
-
-## 🧭 工作流架构
-
-```mermaid
-flowchart LR
-  A["📝 飞书文档划词评论\n@PM / @助理 / @FE / @QA"] -->|"WS 长连接\ndrive.notice.comment_add_v1"| B["⚡ LarkDocBot\n过滤自触发 + 挂 Typing 表情"]
-  B --> C["🔍 上下文聚合\nquote + content_anchor_id\n全楼层回复 + 文档正文"]
-  C --> D["🧠 多引擎 CLI Runner\nClaude / Codex / Agy / Pi\n(同文档同角色续聊)"]
-  D -->|"需改正文"| E["✍️ lark-cli docs +update\n精准块替换 / 行内替换"]
-  D -->|"最终总结/回答"| F["💬 分段回复评论\n自动拆条 + 移除 Typing"]
-```
-
----
-
-## 🚀 3 分钟快速上手
-
-### 前置条件
-
-1. **Node.js >= 22**
-2. 至少安装一个受支持的本地 AI CLI：`claude`（Claude Code）、`codex`、`agy` 或 `pi`（Pi Coding Agent）
-3. 安装并登录 [`lark-cli`](https://open.feishu.cn/)（用于 AI 精准改写飞书文档）
-4. 在[飞书开放平台](https://open.feishu.cn/app)创建自建应用：
-   - 开启**机器人**能力
-   - **事件与回调** → 选择**使用长连接接收事件** → 添加 `drive.notice.comment_add_v1`
-   - **权限管理**开通：`docx:document`、`docs:document.comment:read`、`docs:document.comment:create`、`docs:document.comment:update`
-   - 发布应用版本使权限生效
-
-### 安装与配置
+1. 安装 Node.js 22.13 或更高版本，安装并登录一个 AI CLI。示例使用 Claude Code，也可选择 `codex`、`agy` 或 `pi`。Pi 的 `lark_doc` 只读工具需要 `lark-cli` 和对应的 `larkProfile`。
+2. 在[飞书开放平台](https://open.feishu.cn/app)启用自建应用的机器人能力，使用长连接订阅 `drive.notice.comment_add_v1`。开通文档读取、评论读取与回复、评论表情所需权限并发布应用。让机器人能访问目标文档。启用正文写入还需要文档编辑权限。
+3. 首次安装时复制 `.env.example` 为 `.env`，填写 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`。复制 `config/bots.example.json` 为 `config/bots.json`。已有配置请保留原文件。
+4. 在仓库根目录运行以下命令。`--check` 为离线自检，最后一行启动实际监听。
 
 ```bash
-git clone https://github.com/v833/lark-doc-watcher.git
-cd lark-doc-watcher
-npm install
-
-cp .env.example .env
-cp config/bots.example.json config/bots.json
-```
-
-1. 在 `.env` 中填入对应角色的 `FEISHU_*_APP_ID` / `FEISHU_*_APP_SECRET`（也可通过 `ENV_FALLBACK_PATH` 复用已有的 `.env` 文件）。
-2. 在 `config/bots.json` 中按需调整角色名称、触发引擎（`claude` / `codex` / `agy` / `pi`）、工作目录与提示词。
-
-### 使用 Pi（可选）
-
-1. 安装 `npm install -g @mariozechner/pi-coding-agent`（已安装可跳过，测试版本 0.73.1）。运行 `pi`，用 `/login` 和 `/model` 配好默认模型，或使用 Pi 已有的 API 配置。
-2. 在 `config/bots.json` 中找到要切换的 Bot（如 `id` 为 `product`），将其 `"engine": "claude"` 改为 `"engine": "pi"`，然后重启监听器。`cli.engine` 仅对没有单独指定 `engine` 的 Bot 生效。
-3. 在可信的测试文档中 @ 该机器人。建议用 `allowedFileTokens` 限定可处理的文档；文档和评论内容会发送给所选模型。
-
-Pi 以非交互模式运行，不加载个人扩展、技能和项目上下文文件。仅开放随项目加载的 `lark_doc` 工具，使用该 Bot 的 `larkProfile` 和 `--as bot` 读取或局部编辑触发评论的文档。支持行内替换和文本块替换、插入、删除，不开放通用 Shell、本地文件工具、图片下载或全文覆盖。无需在 Pi 中另装插件。
-
-默认将 Pi 会话存到 `statePath` 同级的 `pi-sessions/`（默认 `data/pi-sessions/`），包含文档上下文，请勿提交或共享。按机器人和文档分别续聊，不覆盖其他引擎的会话。设 `"reuseSession": false` 后，新请求使用 `--no-session`，不会删除既有记录。
-
-### 启动监听
-
-```bash
-# 生产构建并启动
+npm ci
 npm run build
+npm start -- --check
 npm start
-
-# 开发热重载（修改 .env 或 config/bots.json 自动重启）
-npm run dev
 ```
 
-### 一键创建可 `@机器人` 的测试文档
+在有访问权限的 Docx 测试文档里划选一段文字，评论并 @ 助理。后续追问也需要 @ 助理。长连接无需公网回调，飞书 REST 请求仍有限流。评论、划词和正文会交给所选模型，建议用 `allowedFileTokens` 限制可处理的文档。
 
-> 提示：飞书个人新建的文档默认不能直接 `@机器人`，需由机器人 `--as bot` 创建，或在文档右上角「分享」把机器人所在群加为「可编辑」。
+## 助理依据什么回答
 
-```bash
-# 使用 product Bot 创建示例测试文档（自动为当前用户授予 full_access）
-npm run create-doc -- --bot product --title "Lark AI 评论协作测试页"
+- 有划词时优先提供选中位置的前后文。长文档还会按问题中的中文相邻字和英文词选择相关片段。遇到重复文字会尝试用锚点区分。成功后只用对应段落作答，仍无法定位时会请你扩大选区。划词修改只允许提交选区对应的单个普通文本块。
+- 助理只参考触发楼层及之前的评论。只有图片或提问对象不明时，会请你补充文字。
+- 模型通过 `source` 返回的短引文，会逐条核对是否连续出现在本次正文片段里。核对不通过会请你重新划选。这项检查只验证文字出处，无法验证推论是否准确。
+- 读取正文失败时，有划词就仅依据评论和划词答复，标明读取限制，并暂停该次续聊和编辑。没有划词会提示检查阅读权限。空正文另行提示。
 
-# 可选：同时将整个团队群授予编辑权限，解锁群内全部 Bot 同屏协作
-npm run create-doc -- --bot product --title "团队方案评审" --chat-id oc_xxxxxxxx
-```
+## 回复与修改
 
-打开生成的链接 → 划选一段正文 → 评论 **`@PM 简化这段话，提炼成 2 条要点`** → 看着文档被实时改写并自动回复评论。
+| `editMode` | 行为 |
+|---|---|
+| `suggest` | 新示例使用此模式。只回复，改写建议可直接复制。 |
+| `approval` | 先在评论中显示原文和拟改内容。原发起人确认后才写入。 |
+| `direct` | 收到编辑计划后，核对目标和版本，提交并回读核实。 |
 
----
+**旧配置兼容**　未填写 `editMode` 时保留原来的 `direct`，未填写 `session.scope` 时按 `document` 续聊。若希望旧机器人仅回复本楼，请显式设置 `"editMode": "suggest"` 和 `"session": { "scope": "thread" }`。多个已有机器人仍可独立使用。旧角色提示词里要求模型直接写文档的指令应移除，正文修改由监听器通过飞书 SDK 执行。
 
-## 📁 项目结构
+即使启用了修改，程序也会用关键词筛选编辑请求。常见问句、仅征求建议或没有明确编辑动作的评论按只回复处理。若需要修改，请使用“把这段改为……”等明确表述。关键词判断有局限，要求绝不改正文时请使用 `suggest`。
+
+启用修改后，使用评论里的完整任务 ID，在原楼 @ 同一机器人。部分采纳会结束原预览。
 
 ```text
-lark-doc-watcher/
-├── assets/
-│   ├── icon.svg                    # 品牌矢量图标 (512×512)
-│   └── banner.svg                  # README Hero 横幅 (1200×380)
-├── config/
-│   └── bots.example.json           # 多角色 Bot 注册表模板
-└── src/
-    ├── index.ts                    # 多 Bot 启动入口与优雅退出
-    ├── config.ts                   # Zod 配置校验与回退 .env 加载
-    ├── lark/
-    │   ├── types.ts                # 飞书文档与评论领域模型
-    │   ├── comment-parse.ts        # 评论解析、分段、URL 构造等纯函数
-    │   ├── comment-api.ts          # 评论/回复/文档 REST 访问与 Typing 表情
-    │   └── bot.ts                  # WS 长连接生命周期与 Bot 组装
-    ├── core/
-    │   ├── comment-handler.ts      # 事件去重、自触发过滤、串行队列、会话续聊与自愈
-    │   ├── prompt-builder.ts       # 角色 + 锚点 + 说话人 + lark-cli 精确编辑速查组装
-    │   └── state-store.ts          # 原子落盘状态与会话持久化
-    ├── cli/
-    │   ├── runner.ts               # 无 shell 安全进程调度、stdin 传参、超时与断流重试
-    │   ├── command-resolver.ts     # Windows .exe / .cmd / node 入口解析
-    │   ├── process-tree.ts         # 跨平台进程树安全清理
-    │   ├── claude-adapter.ts       # Claude Code stream-json 适配
-    │   ├── codex-adapter.ts        # Codex JSONL 适配
-    │   ├── agy-adapter.ts          # Antigravity CLI 适配
-    │   ├── pi-adapter.ts           # Pi JSONL 与会话续聊
-    │   └── pi-doc-tool.ts          # Pi 专用的当前文档读写工具
-    └── scripts/
-        └── create-doc.ts           # 一键建档与群授权脚手架
+@文档助理 确认 <预览ID>
+@文档助理 确认 <预览ID> 1,3
+@文档助理 取消 <预览ID>
+@文档助理 撤销 <写入任务ID>
 ```
 
----
+只有 `docx` 提供正文快照和受控修改。每次最多替换 20 个普通文本块。含链接、复杂样式或评论标记的块可能无法自动修改。若原文改变则停止，若只有版本变化则重新确认，撤销同样需要核对版本。其他可配置资源只提供评论上下文。
 
-## 🧪 开发与验证
+## 常用配置
+
+- `--config`、`WATCHER_CONFIG_PATH`、`config/bots.json` 按顺序选择配置文件。相对路径基于工作目录。环境变量优先于 `.env` 和回退文件 `envFallbackPath`。
+- `allowedFileTokens` 为空时允许所有已授权且符合 `fileTypes` 的文档。只处理 @ 事件，忽略机器人自己的评论。
+- `session.scope` 支持 `thread`、`document`、`user-document` 和 `none`。`ttlHours` 默认 72，`maxTurns` 默认 30。`reuseSession: false` 全局禁用续聊。
+- 可按机器人设置 `engine`、`model`、`thinking`、`cwd` 和 `timeoutMs`。超时优先级为机器人配置、`CLI_TIMEOUT_MS`、`cli.timeoutMs`，默认 300000 毫秒。
+- 同一文档串行，不同文档默认最多并行 4 个任务，每个机器人最多 2 个。可通过 `scheduler.maxConcurrency`、`maxConcurrencyPerBot`、`maxQueueSize` 和 `queueTimeoutMs` 调整，默认队列容量 200，排队超时 600000 毫秒。
+
+## 升级和回复恢复
+
+每份状态库运行一个监听进程。升级前停服并备份 `data/`。原 `statePath` 指向 v2 JSON 时，首启或执行 `npm run manage -- migrate` 会备份原文件，导入同名 SQLite 库并核对数量。无法确认引擎的旧会话隔离保存。已有 SQLite 中的旧扩展数据不会主动删除。回滚时先停服，保留整个新数据目录，恢复旧版本和 JSON 备份，核对升级后的回复与写入记录。
+
+任务先持久化再排队。服务重启会恢复待处理的评论，已确认的分段不会重发。明确拒绝的分段可在重启或重投时补发。写入结果未知时先回读，无法判定的写入、回复和中断的 AI 调用交人工核实。已完成事件去重保留最近 2000 条。请保护状态库、备份和 CLI 会话文件。
 
 ```bash
-npm run typecheck   # TypeScript 严格类型检查
-npm test            # 运行全部单元测试（node:test）
-npm run build       # 编译输出至 dist/
+npm run manage -- status
+npm run manage -- show <任务ID>
 ```
 
-## 📄 License
+人工更改前先停服并核对飞书远端结果。使用 `npm run manage -- <操作> <任务ID> --confirmed`，然后重新启动服务。
 
-[MIT](./LICENSE) © 2026 [v833](https://github.com/v833)
+| 操作 | 适用情况 |
+|---|---|
+| `sent` / `unsent` | 人工确认待核实分段已发送或未发送 |
+| `retry` | 明确拒绝的回复已达重试上限，重新允许补发 |
+| `verify` | 再次回读检查文档修改 |
+| `unwritten` | 无编辑计划和待发分段，且已确认没有写入，允许重跑 |
+| `close` | 人工处理完毕或停止跟进 |
+
+## 开发验证
+
+`npm run dev` 用于开发。提交前执行 `npm run typecheck`、`npm test`、`npm run build`。测试使用模拟 SDK 和本地子进程，不连接真实飞书。生产环境部署 `dist/`、配置及包清单后可用 `npm ci --omit=dev` 安装运行依赖。
+
+[MIT](LICENSE) © v833

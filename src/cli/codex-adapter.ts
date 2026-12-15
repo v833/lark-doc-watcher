@@ -60,7 +60,7 @@ export class CodexAdapter implements CliAdapter {
       "exec",
       "--json",
       "--sandbox",
-      "danger-full-access",
+      "read-only",
       "--skip-git-repo-check",
       "-",
     ];
@@ -71,7 +71,8 @@ export class CodexAdapter implements CliAdapter {
       "exec",
       "resume",
       "--json",
-      "--dangerously-bypass-approvals-and-sandbox",
+      "-c",
+      'sandbox_mode="read-only"',
       "--skip-git-repo-check",
       sessionId,
       "-",
@@ -95,7 +96,15 @@ export class CodexAdapter implements CliAdapter {
       return [];
     }
 
-    if (event.type === "thread.started" && typeof event.thread_id === "string") {
+    if (!isRecord(event)) return [];
+    if (event.type === "turn.started") return [{ type: "turn_start" }];
+    if (event.type === "turn.cancelled" || event.type === "turn.aborted") {
+      return [{ type: "error", cancelled: true, message: "Codex 已取消" }];
+    }
+    if (
+      event.type === "thread.started" &&
+      typeof event.thread_id === "string"
+    ) {
       return [{ type: "session", sessionId: event.thread_id }];
     }
 
