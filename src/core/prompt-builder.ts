@@ -30,28 +30,25 @@ function trimCommentReplies(
   replies: CommentReplyItem[],
   targetReplyId: string,
 ): { kept: CommentReplyItem[]; omittedCount: number } {
-  const kept: CommentReplyItem[] = [];
+  const keptIndices: number[] = [];
   let total = 0;
   // 从最新往旧累加，保证最近对话（含本次触发）优先保留。
   for (let i = replies.length - 1; i >= 0; i -= 1) {
     const reply = replies[i]!;
     const cost = reply.text.length + 80; // 预留说话人/ID/图片标注开销
-    if (kept.length > 0 && total + cost > MAX_COMMENT_HISTORY_CHARS) {
+    if (keptIndices.length > 0 && total + cost > MAX_COMMENT_HISTORY_CHARS) {
       break;
     }
     total += cost;
-    kept.push(reply);
+    keptIndices.push(i);
   }
-  kept.reverse();
-  // 触发回复若因超长被裁掉，强制补回（它是指令本体）。
-  if (
-    targetReplyId &&
-    !kept.some((r) => r.replyId === targetReplyId) &&
-    replies.some((r) => r.replyId === targetReplyId)
-  ) {
-    const target = replies.find((r) => r.replyId === targetReplyId)!;
-    kept.push(target);
+  // 触发回复若因超长被裁掉，强制补回（它是指令本体），并保持原始时间顺序。
+  if (targetReplyId && !keptIndices.some((i) => replies[i]!.replyId === targetReplyId)) {
+    const targetIndex = replies.findIndex((r) => r.replyId === targetReplyId);
+    if (targetIndex >= 0) keptIndices.push(targetIndex);
   }
+  keptIndices.sort((a, b) => a - b);
+  const kept = keptIndices.map((i) => replies[i]!);
   return { kept, omittedCount: replies.length - kept.length };
 }
 
@@ -186,7 +183,11 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
       );
     }
     if (context.latestText) {
-      commentLines.push("", "### 用户本次评论指令", context.latestText);
+      commentLines.push(
+        "",
+        "### 用户本次评论指令",
+        trimText(context.latestText, MAX_SINGLE_REPLY_CHARS),
+      );
     }
     sections.push(commentLines.join("\n"));
   } else {
