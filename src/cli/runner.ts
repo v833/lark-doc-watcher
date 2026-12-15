@@ -59,6 +59,20 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
     ? adapter.buildResumeArgs(prompt, sessionId)
     : adapter.buildArgs(prompt);
   const useStdin = adapter.promptTransport === "stdin";
+  if (!useStdin && process.platform === "win32") {
+    const totalChars = [...executable.argsPrefix, ...args].reduce(
+      (sum, arg) => sum + arg.length + 1,
+      0,
+    );
+    // Windows CreateProcess 命令行上限 32767 字符，超出时给出明确报错而非 spawn 失败。
+    if (totalChars > 30_000) {
+      return Promise.reject(
+        new Error(
+          `${adapter.displayName} 的提示词以命令行参数传递（${totalChars} 字符），超过 Windows 约 32K 字符上限；请精简文档/评论内容，或改用 stdin 模式的引擎（claude / codex）`,
+        ),
+      );
+    }
+  }
 
   return new Promise<CliRunResult>((resolve, reject) => {
     const child = spawn(

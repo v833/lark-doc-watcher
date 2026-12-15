@@ -51,6 +51,14 @@ function previewText(text: string, maxLen = 60): string {
   return flat.length > maxLen ? `${flat.slice(0, maxLen - 1)}…` : flat;
 }
 
+function isAbortError(error: unknown, signal: AbortSignal): boolean {
+  return (
+    signal.aborted ||
+    (error instanceof Error &&
+      (error.name === "AbortError" || /已取消/.test(error.message)))
+  );
+}
+
 export class LarkCommentHandler {
   private readonly config: LarkWatcherConfig;
   private readonly stateStore: StateStore;
@@ -63,6 +71,8 @@ export class LarkCommentHandler {
   /** `${botId}:${fileToken}` -> 串行任务队列尾，保证同文档同角色不并发冲突。 */
   private readonly queues = new Map<string, Promise<void>>();
   private readonly inMemorySeen = new Set<string>();
+  /** 所有已入队但尚未结束的任务（含失败），用于优雅退出时等待在途任务收尾。 */
+  private readonly inFlight = new Set<Promise<void>>();
   private readonly abortController = new AbortController();
 
   constructor(options: CommentHandlerOptions) {
@@ -70,11 +80,26 @@ export class LarkCommentHandler {
     this.stateStore = options.stateStore;
     this.executeAgent = options.executeAgent;
     this.isSessionUnavailable = options.isSessionUnavailable;
+    // StateStore 淘汰最旧事件时同步清理内存去重集合，避免无界增长。
+    this.stateStore.onEventEvicted((eventKey) => {
+      this.inMemorySeen.delete(eventKey);
+    });
   }
 
-  /** 取消所有在途任务（用于进程优雅退出）。 */
-  stop(): void {
+  /** 取消所有在途任务并等待它们收尾（摘表情、退出），用于进程优雅退出。 */
+  async stop(graceMs = 5_000): Promise<void> {
     this.abortController.abort();
+    if (this.inFlight.size === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const grace = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, graceMs);
+      timer.unref();
+    });
+    try {
+      await Promise.race([Promise.allSettled([...this.inFlight]), grace]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /** 接收飞书评论事件并入队；返回本次任务的完成 Promise（便于测试 await）。 */
@@ -132,6 +157,10 @@ export class LarkCommentHandler {
           comment,
           selfOpenId,
         );
+        if (this.abortController.signal.aborted) {
+          // 进程退出中：不再发起新的飞书 API 调用。
+          return;
+        }
         await bot.replyToComment(
           comment,
           answer.trim() || "已按评论完成处理，请复查文档。",
@@ -142,10 +171,18 @@ export class LarkCommentHandler {
           `[完成] bot=${botConfig.name} 已回复评论 comment=${comment.commentId} 耗时=${elapsedSec}s`,
         );
       } catch (error) {
+        if (isAbortError(error, this.abortController.signal)) {
+          console.warn(
+            `[取消] bot=${botConfig.name} comment=${comment.commentId} 任务已中止，跳过失败回复`,
+          );
+          return;
+        }
         console.error(
           `[失败] bot=${botConfig.name} comment=${comment.commentId}:`,
           (error as Error).message,
         );
+        // 回复失败提示期间若进程开始退出，同样不再发起飞书 API 调用。
+        if (this.abortController.signal.aborted) return;
         await bot
           .replyToComment(comment, COMMENT_FAILURE_MESSAGE)
           .catch((replyError) => {
@@ -165,7 +202,9 @@ export class LarkCommentHandler {
     });
 
     this.queues.set(queueKey, queued);
+    this.inFlight.add(queued);
     void queued.finally(() => {
+      this.inFlight.delete(queued);
       if (this.queues.get(queueKey) === queued) {
         this.queues.delete(queueKey);
       }

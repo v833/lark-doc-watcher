@@ -49,7 +49,32 @@ const WatcherFileConfigSchema = z.object({
       cwd: ".",
       timeoutMs: 300_000,
     }),
-  bots: z.array(BotEntrySchema).min(1, "至少配置一个飞书 Bot"),
+  bots: z
+    .array(BotEntrySchema)
+    .min(1, "至少配置一个飞书 Bot")
+    .superRefine((entries, ctx) => {
+      const seenIds = new Set<string>();
+      const seenProfiles = new Set<string>();
+      entries.forEach((entry, index) => {
+        if (seenIds.has(entry.id)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `bot id "${entry.id}" 重复，会导致队列与会话键碰撞`,
+            path: [index, "id"],
+          });
+        }
+        seenIds.add(entry.id);
+        const profile = entry.larkProfile ?? entry.id;
+        if (seenProfiles.has(profile)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `larkProfile "${profile}" 重复，多个 bot 会共用同一飞书凭证`,
+            path: [index, "larkProfile"],
+          });
+        }
+        seenProfiles.add(profile);
+      });
+    }),
 });
 
 export interface LarkBotConfig {

@@ -6,11 +6,54 @@
 import type { LarkBotConfig } from "../config.js";
 import type {
   CommentContext,
+  CommentReplyItem,
   DocumentSnapshot,
   IncomingDocComment,
 } from "../lark/types.js";
 
 const MAX_DOCUMENT_CONTEXT_CHARS = 14_000;
+/** 评论回复历史总量上限，防止长评论楼把 prompt 撑爆。 */
+const MAX_COMMENT_HISTORY_CHARS = 8_000;
+/** 单条回复正文上限。 */
+const MAX_SINGLE_REPLY_CHARS = 2_000;
+
+function trimText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, Math.max(0, maxChars - 1))}…`;
+}
+
+/**
+ * 按总量上限裁剪评论回复历史：优先保留最近（含本次触发）的回复，
+ * 被裁掉的部分在 prompt 中注明可用 lark-cli 查看完整历史。
+ */
+function trimCommentReplies(
+  replies: CommentReplyItem[],
+  targetReplyId: string,
+): { kept: CommentReplyItem[]; omittedCount: number } {
+  const kept: CommentReplyItem[] = [];
+  let total = 0;
+  // 从最新往旧累加，保证最近对话（含本次触发）优先保留。
+  for (let i = replies.length - 1; i >= 0; i -= 1) {
+    const reply = replies[i]!;
+    const cost = reply.text.length + 80; // 预留说话人/ID/图片标注开销
+    if (kept.length > 0 && total + cost > MAX_COMMENT_HISTORY_CHARS) {
+      break;
+    }
+    total += cost;
+    kept.push(reply);
+  }
+  kept.reverse();
+  // 触发回复若因超长被裁掉，强制补回（它是指令本体）。
+  if (
+    targetReplyId &&
+    !kept.some((r) => r.replyId === targetReplyId) &&
+    replies.some((r) => r.replyId === targetReplyId)
+  ) {
+    const target = replies.find((r) => r.replyId === targetReplyId)!;
+    kept.push(target);
+  }
+  return { kept, omittedCount: replies.length - kept.length };
+}
 
 export interface BuildCommentPromptInput {
   botConfig: LarkBotConfig;
@@ -107,8 +150,17 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
     }
     const allImages: string[] = [];
     if (context.replies.length > 0) {
+      const { kept, omittedCount } = trimCommentReplies(
+        context.replies,
+        comment.replyId,
+      );
       commentLines.push("", "### 评论对话记录");
-      for (const reply of context.replies) {
+      if (omittedCount > 0) {
+        commentLines.push(
+          `（较早的 ${omittedCount} 条回复已省略；如需完整历史请用 lark-cli docs +fetch --doc "${comment.fileToken}" --detail with-ids 查看 reference_map.comments）`,
+        );
+      }
+      for (const reply of kept) {
         const speaker =
           selfOpenId && reply.userId === selfOpenId ? "你/机器人" : "用户";
         const triggerMark = reply.replyId === comment.replyId ? " [本次触发]" : "";
@@ -118,8 +170,11 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
         if (reply.imageList?.length) {
           allImages.push(...reply.imageList);
         }
+        const replyText = reply.text
+          ? trimText(reply.text, MAX_SINGLE_REPLY_CHARS)
+          : "（无文字）";
         commentLines.push(
-          `- [${speaker}]${triggerMark} (${reply.replyId || "reply"}): ${reply.text || "（无文字）"}${imgNote}`,
+          `- [${speaker}]${triggerMark} (${reply.replyId || "reply"}): ${replyText}${imgNote}`,
         );
       }
     }

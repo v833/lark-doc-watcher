@@ -16,6 +16,8 @@ import { dirname } from "node:path";
 import { z } from "zod";
 
 const MAX_REMEMBERED_EVENTS = 2_000;
+/** markEventProcessed 淘汰最旧事件时的回调（供 handler 同步清理内存去重集合）。 */
+export type EventEvictedListener = (eventKey: string) => void;
 
 const WatcherStateSchema = z.object({
   version: z.literal(2),
@@ -34,10 +36,19 @@ function sessionKey(botId: string, fileToken: string): string {
 export class StateStore {
   private state: WatcherState;
   private readonly eventSet: Set<string>;
+  private readonly evictedListeners = new Set<EventEvictedListener>();
 
   constructor(private readonly filePath: string) {
     this.state = this.load();
     this.eventSet = new Set(this.state.processedEvents);
+  }
+
+  /** 订阅「最旧事件被淘汰」通知，返回取消订阅函数。 */
+  onEventEvicted(listener: EventEvictedListener): () => void {
+    this.evictedListeners.add(listener);
+    return () => {
+      this.evictedListeners.delete(listener);
+    };
   }
 
   private load(): WatcherState {
@@ -66,7 +77,12 @@ export class StateStore {
     this.state.processedEvents.push(eventKey);
     while (this.state.processedEvents.length > MAX_REMEMBERED_EVENTS) {
       const oldest = this.state.processedEvents.shift();
-      if (oldest) this.eventSet.delete(oldest);
+      if (oldest) {
+        this.eventSet.delete(oldest);
+        for (const listener of this.evictedListeners) {
+          listener(oldest);
+        }
+      }
     }
     this.save();
   }

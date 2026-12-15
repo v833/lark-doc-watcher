@@ -77,7 +77,11 @@ async function main(): Promise<void> {
 
   await Promise.all(
     config.bots.map(async (botConfig) => {
-      let selfOpenId: string | undefined;
+      let resolveSelfOpenId!: (openId: string) => void;
+      const selfOpenIdReady = new Promise<string>((resolve) => {
+        resolveSelfOpenId = resolve;
+      });
+
       const bot = startLarkDocBot({
         appId: botConfig.appId,
         appSecret: botConfig.appSecret,
@@ -85,12 +89,13 @@ async function main(): Promise<void> {
           console.log(`[Bot ${botConfig.id.toUpperCase()}] 长连接状态=${state}`);
         },
         onComment: async (comment, liveBot) => {
-          handler.schedule(botConfig, liveBot, comment, selfOpenId);
+          const resolvedSelfOpenId = await selfOpenIdReady;
+          handler.schedule(botConfig, liveBot, comment, resolvedSelfOpenId);
         },
       });
       activeBots.push(bot);
       const identity = await bot.getIdentity();
-      selfOpenId = identity.openId;
+      resolveSelfOpenId(identity.openId);
       console.log(
         `[Bot ${botConfig.id.toUpperCase()}] 就绪 name=${identity.name} open_id=${identity.openId} engine=${botConfig.engine} profile=${botConfig.larkProfile}`,
       );
@@ -106,12 +111,14 @@ async function main(): Promise<void> {
   const shutdown = (signalName: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`\n[系统] 收到 ${signalName}，正在断开飞书长连接...`);
-    handler.stop();
+    console.log(`\n[系统] 收到 ${signalName}，正在等待在途任务收尾并断开飞书长连接...`);
     for (const bot of activeBots) {
       bot.close();
     }
-    process.exit(0);
+    void handler
+      .stop()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
   };
 
   process.on("SIGINT", () => shutdown("SIGINT"));

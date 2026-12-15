@@ -202,6 +202,86 @@ describe("LarkCommentHandler", () => {
     assert.equal(calls[1]?.sessionId, "sess_ceo_1");
   });
 
+  it("stop() 会中止在途任务、跳过失败回复，并仍移除 Typing 表情", async () => {
+    const statePath = createTempStatePath();
+    const botConfig = makeBotConfig();
+    const bot = new FakeLarkBot();
+    let releaseAgent!: () => void;
+    const agentStarted = new Promise<void>((resolve) => {
+      releaseAgent = resolve;
+    });
+
+    const handler = new LarkCommentHandler({
+      config: makeWatcherConfig(statePath),
+      stateStore: new StateStore(statePath),
+      executeAgent: async (req) => {
+        releaseAgent();
+        await new Promise<void>((_, reject) => {
+          req.signal?.addEventListener("abort", () =>
+            reject(new Error("Claude Code 执行已取消")),
+          );
+        });
+        return { answer: "unreachable" };
+      },
+    });
+
+    const task = handler.schedule(botConfig, bot, {
+      eventId: "ev_abort",
+      fileToken: "doc_abort",
+      fileType: "docx",
+      commentId: "c_abort",
+      replyId: "r_abort",
+      senderOpenId: "ou_user",
+      senderUnionId: "on_user",
+      mentionedBot: true,
+    });
+    assert.ok(task);
+    await agentStarted;
+    await handler.stop();
+
+    assert.deepEqual(bot.workingCalls, [true, false]);
+    // 中止不应发送“处理失败”回复。
+    assert.equal(bot.replies.length, 0);
+  });
+
+  it("StateStore 淘汰最旧事件后，内存去重集合同步释放该事件", async () => {
+    const statePath = createTempStatePath();
+    const botConfig = makeBotConfig();
+    const bot = new FakeLarkBot();
+    const store = new StateStore(statePath);
+    const handler = new LarkCommentHandler({
+      config: makeWatcherConfig(statePath),
+      stateStore: store,
+      executeAgent: async () => ({ answer: "ok" }),
+    });
+
+    const comment: IncomingDocComment = {
+      eventId: "ev_lru",
+      fileToken: "doc_lru",
+      fileType: "docx",
+      commentId: "c_lru",
+      replyId: "r_lru",
+      senderOpenId: "ou_user",
+      senderUnionId: "on_user",
+      mentionedBot: true,
+    };
+
+    await handler.schedule(botConfig, bot, comment, "ou_bot");
+    assert.equal(bot.replies.length, 1);
+
+    // 写入 2000 条其他事件，把 ceo-assistant:ev_lru 挤出有界去重窗口。
+    for (let i = 0; i < 2_000; i += 1) {
+      store.markEventProcessed(`other:ev_${i}`);
+    }
+    assert.equal(store.hasProcessedEvent(`${botConfig.id}:ev_lru`), false);
+
+    // 若内存去重集合未同步清理，这里会返回 undefined；清理后应重新入队处理。
+    const again = handler.schedule(botConfig, bot, comment, "ou_bot");
+    assert.ok(again);
+    await again;
+    assert.equal(bot.replies.length, 2);
+  });
+
   it("旧会话失效时自动清理重建，且失败时回复错误提示并移除 Typing", async () => {
     const statePath = createTempStatePath();
     const botConfig = makeBotConfig();

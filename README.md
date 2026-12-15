@@ -129,7 +129,9 @@ lark-doc-watcher/
     ├── config.ts                   # Zod 配置校验与回退 .env 加载
     ├── lark/
     │   ├── types.ts                # 飞书文档与评论领域模型
-    │   └── bot.ts                  # WS 长连接、全楼层评论读取、Typing、分段回复
+    │   ├── comment-parse.ts        # 评论解析、分段、URL 构造等纯函数
+    │   ├── comment-api.ts          # 评论/回复/文档 REST 访问与 Typing 表情
+    │   └── bot.ts                  # WS 长连接生命周期与 Bot 组装
     ├── core/
     │   ├── comment-handler.ts      # 事件去重、自触发过滤、串行队列、会话续聊与自愈
     │   ├── prompt-builder.ts       # 角色 + 锚点 + 说话人 + lark-cli 精确编辑速查组装

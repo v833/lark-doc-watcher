@@ -59,6 +59,30 @@ describe("loadLarkWatcherConfig", () => {
     assert.equal(loaded.bots[0]?.engine, "claude");
   });
 
+  it("拒绝重复的 bot id 或 larkProfile", () => {
+    const dir = createTempDir();
+    const cfgPath = join(dir, "bots.json");
+    writeFileSync(
+      cfgPath,
+      JSON.stringify({
+        bots: [
+          { id: "dup", name: "A", appIdEnv: "A_ID", appSecretEnv: "A_SEC" },
+          { id: "dup", name: "B", appIdEnv: "B_ID", appSecretEnv: "B_SEC" },
+        ],
+      }),
+      "utf-8",
+    );
+    assert.throws(
+      () =>
+        loadLarkWatcherConfig({
+          configPath: cfgPath,
+          baseDir: dir,
+          env: { A_ID: "1", A_SEC: "1", B_ID: "2", B_SEC: "2" },
+        }),
+      /重复/,
+    );
+  });
+
   it("缺少必需凭证环境变量时报错", () => {
     const dir = createTempDir();
     const cfgPath = join(dir, "bots.json");

@@ -94,6 +94,8 @@ function runLarkCliCreate(
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
+    // 子进程提前退出时 EPIPE 由 error/close 事件统一上报，避免未处理的 stream error 崩溃。
+    child.stdin.on("error", () => {});
     child.stdin.end(markdownContent, "utf8");
 
     child.once("error", reject);
