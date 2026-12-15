@@ -4,10 +4,12 @@
  * 当用户在飞书文档评论中 @ 任意角色时，自动调度本地 AI CLI 处理、修改文档并回复评论。
  */
 import "dotenv/config";
-import { loadLarkWatcherConfig } from "./config.js";
+import { dirname, join } from "node:path";
+import { loadLarkWatcherConfig, type LarkWatcherConfig } from "./config.js";
 import { AgyAdapter } from "./cli/agy-adapter.js";
 import { ClaudeAdapter } from "./cli/claude-adapter.js";
 import { CodexAdapter } from "./cli/codex-adapter.js";
+import { PiAdapter } from "./cli/pi-adapter.js";
 import { runCli } from "./cli/runner.js";
 import type { CliAdapter, CliEngineId } from "./cli/types.js";
 import { LarkCommentHandler } from "./core/comment-handler.js";
@@ -15,11 +17,15 @@ import { StateStore } from "./core/state-store.js";
 import { startLarkDocBot } from "./lark/bot.js";
 import type { LarkDocBot } from "./lark/types.js";
 
-function createAdapterRegistry(): Record<CliEngineId, CliAdapter> {
+function createAdapterRegistry(config: LarkWatcherConfig): Record<CliEngineId, CliAdapter> {
   return {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
     agy: new AgyAdapter(),
+    pi: new PiAdapter({
+      reuseSession: config.reuseSession,
+      sessionDir: join(dirname(config.statePath), "pi-sessions"),
+    }),
   };
 }
 
@@ -44,7 +50,7 @@ function parseConfigPath(argv: readonly string[]): string | undefined {
 async function main(): Promise<void> {
   const configPath = parseConfigPath(process.argv.slice(2));
   const config = loadLarkWatcherConfig({ configPath });
-  const adapters = createAdapterRegistry();
+  const adapters = createAdapterRegistry(config);
   const stateStore = new StateStore(config.statePath);
 
   const handler = new LarkCommentHandler({
@@ -61,7 +67,13 @@ async function main(): Promise<void> {
         sessionId: request.sessionId,
         timeoutMs: request.timeoutMs,
         signal: request.signal,
-        env: proxyEnvOf(request.botConfig.proxy),
+        env: {
+          ...proxyEnvOf(request.botConfig.proxy),
+          ...(adapter.id === "pi" && {
+            WATCHER_LARK_PROFILE: request.botConfig.larkProfile,
+            WATCHER_LARK_DOC: request.comment.fileToken,
+          }),
+        },
         onEvent: (event) => {
           if (event.type === "tool_start") {
             console.log(

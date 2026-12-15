@@ -1,9 +1,10 @@
 /**
  * CLI 执行引擎抽象（参照 agent-os src/cli/types.ts）：
- * 支持 claude / codex / agy 三个引擎、首次/续聊参数构造、流式 JSONL 事件解析。
+ * 支持首次/续聊参数构造、流式 JSONL 事件解析。
  */
 
-export type CliEngineId = "claude" | "codex" | "agy";
+export const CLI_ENGINES = ["claude", "codex", "agy", "pi"] as const;
+export type CliEngineId = (typeof CLI_ENGINES)[number];
 
 export interface CliRunStats {
   durationMs?: number;
@@ -44,7 +45,7 @@ export interface CliAdapter {
   readonly id: CliEngineId;
   readonly command: string;
   readonly displayName: string;
-  /** 提示词传递方式：stdin（claude/codex，避开 Windows 32KB 命令行限制）或 arg（agy -p）。 */
+  /** 提示词传递方式：stdin（claude/codex/pi，避开 Windows 32KB 命令行限制）或 arg（agy -p）。 */
   readonly promptTransport: "stdin" | "arg";
   /** 瞬时上游断流时是否允许有限退避重试（如 Codex）。 */
   readonly retryOnDisconnect?: boolean;

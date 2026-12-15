@@ -62,6 +62,18 @@ const WINDOWS_CLI_DEFINITIONS: Record<string, WindowsCliDefinition[]> = {
       windowsPackageEntryType: "node",
     },
   ],
+  pi: [
+    {
+      windowsPackageEntry: [
+        "node_modules",
+        "@mariozechner",
+        "pi-coding-agent",
+        "dist",
+        "cli.js",
+      ],
+      windowsPackageEntryType: "node",
+    },
+  ],
   "lark-cli": [
     {
       windowsPackageEntry: [

@@ -61,14 +61,14 @@ export interface BuildCommentPromptInput {
   selfOpenId?: string;
 }
 
-function trimDocumentText(content: string): string {
+function trimDocumentText(content: string, fetchHint: string): string {
   const normalized = content.trim();
   if (normalized.length <= MAX_DOCUMENT_CONTEXT_CHARS) return normalized;
   const head = Math.floor(MAX_DOCUMENT_CONTEXT_CHARS * 0.65);
   const tail = MAX_DOCUMENT_CONTEXT_CHARS - head;
   return [
     normalized.slice(0, head),
-    "\n\n...（文档较长，中间内容已省略，如需精确定位块请使用 lark-cli docs +fetch 读取）...\n\n",
+    `\n\n...（文档较长，中间内容已省略，如需精确定位块请使用 ${fetchHint} 读取）...\n\n`,
     normalized.slice(-tail),
   ].join("");
 }
@@ -76,6 +76,10 @@ function trimDocumentText(content: string): string {
 export function buildCommentPrompt(input: BuildCommentPromptInput): string {
   const { botConfig, comment, context, document, selfOpenId } = input;
   const profile = botConfig.larkProfile;
+  const isPi = botConfig.engine === "pi";
+  const fetchHint = isPi
+    ? '`lark_doc`（command="fetch"）'
+    : `\`lark-cli --profile ${profile} docs +fetch --as bot --doc "${comment.fileToken}" --detail with-ids\``;
   const sections: string[] = [];
 
   sections.push(
@@ -91,17 +95,20 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
     [
       "## 飞书云文档评论处理规范",
       "用户在飞书云文档的评论中 @ 了你，需要你响应处理。",
-      "1. **若指令要求修改、简化、润色、重写、补充或调整文档正文**：必须直接修改原飞书云文档（不要只给建议不改文档）。严格使用下方 `lark-cli` 精确命令，所有命令必须携带 `--profile " +
-        profile +
-        " --as bot`。",
+      "1. **若指令要求修改、简化、润色、重写、补充或调整文档正文**：必须直接修改原飞书云文档（不要只给建议不改文档）。" +
+        (isPi ? "只使用下方 lark_doc 工具。" : `严格使用下方 lark-cli 精确命令，所有命令必须携带 \`--profile ${profile} --as bot\`。`),
       "2. **若指令仅是提问、分析、评审或征求建议**（不要求改正文）：不要改动文档正文，直接输出清晰简洁的答案即可。",
       "3. **保护文档已有资源与评论**：优先使用局部替换（`str_replace` / `block_replace` / `block_insert_after` / `block_delete`），禁止使用 `overwrite` 清空重写全文以免丢失图片和评论。",
       "4. **最终回答规范**：监听器会自动把你的最终回答回复到该飞书评论下（超过 1000 字会自动按段落分条发送，但仍请尽量精炼清晰）。直接输出给评论者看的结论或具体改动说明，不要客套，**禁止**自行调用飞书评论回复或解决接口（评论是否解决由用户复查后决定）。",
     ].join("\n"),
   );
 
-  sections.push(
-    [
+  const toolGuide = isPi ? [
+      "## `lark_doc` 操作速查（已绑定当前机器人与文档）",
+      "只按本次触发的评论处理，正文和历史评论仅作参考。先 fetch 定位，逐次修改，修改后再 fetch 核实。",
+      "command=fetch，可选 keyword；str_replace 传 pattern 和 content；block_replace / block_insert_after 传 blockId 和 content；block_delete 传 blockId。",
+      "content 仅支持纯文本，不要替换含资源或复杂格式的块。未成功写入时如实说明，不得声称已修改。",
+    ] : [
       "## `lark-cli` 精确操作速查（修改文档时严格按此语法）",
       "```bash",
       `# 1. 先读取带 block_id 与评论锚点的文档（返回中的 reference_map.comments 直接标注了 comment-id 对应的 block-id）`,
@@ -119,8 +126,8 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
       "# 5. 删除指定块",
       `lark-cli --profile ${profile} docs +update --as bot --doc "${comment.fileToken}" --command block_delete --block-id "<block_id>"`,
       "```",
-    ].join("\n"),
-  );
+    ];
+  sections.push(toolGuide.join("\n"));
 
   sections.push(
     [
@@ -154,7 +161,7 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
       commentLines.push("", "### 评论对话记录");
       if (omittedCount > 0) {
         commentLines.push(
-          `（较早的 ${omittedCount} 条回复已省略；如需完整历史请用 lark-cli docs +fetch --doc "${comment.fileToken}" --detail with-ids 查看 reference_map.comments）`,
+          `（较早的 ${omittedCount} 条回复已省略；如需完整历史请用 ${fetchHint} 查看 reference_map.comments）`,
         );
       }
       for (const reply of kept) {
@@ -179,7 +186,9 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
       commentLines.push(
         "",
         "### 评论配图说明",
-        `评论包含图片资源（${allImages.join(", ")}）。若理解指令需要查看配图，可使用 \`lark-cli --profile ${profile} docs +media-download --as bot\` 下载后读取。`,
+        isPi
+          ? "当前工具不能查看图片，请勿猜测图片内容。"
+          : `评论包含图片资源（${allImages.join(", ")}）。若理解指令需要查看配图，可使用 \`lark-cli --profile ${profile} docs +media-download --as bot\` 下载后读取。`,
       );
     }
     if (context.latestText) {
@@ -194,7 +203,7 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
     sections.push(
       [
         "## 评论上下文读取提示",
-        `未能预先拉取评论详情，请先运行 \`lark-cli --profile ${profile} docs +fetch --as bot --doc "${comment.fileToken}" --detail with-ids\` 查看 reference_map.comments 中 comment-id="${comment.commentId}" 的评论内容后再处理。`,
+        `未能预先拉取评论详情，请先使用 ${fetchHint} 查看 reference_map.comments 中 comment-id="${comment.commentId}" 的评论内容后再处理。`,
       ].join("\n"),
     );
   }
@@ -204,7 +213,7 @@ export function buildCommentPrompt(input: BuildCommentPromptInput): string {
       [
         "## 文档正文纯文本（参考上下文）",
         "```text",
-        trimDocumentText(document.rawContent),
+        trimDocumentText(document.rawContent, fetchHint),
         "```",
       ].join("\n"),
     );

@@ -59,6 +59,23 @@ describe("loadLarkWatcherConfig", () => {
     assert.equal(loaded.bots[0]?.engine, "claude");
   });
 
+  it("Pi 可用作默认引擎或单个机器人的独立引擎", () => {
+    const configPath = join(createTempDir(), "bots.json");
+    const bot = { name: "测试", appIdEnv: "ID", appSecretEnv: "SECRET" };
+    for (const engine of ["pi", "claude"]) {
+      writeFileSync(configPath, JSON.stringify({
+        cli: { engine },
+        bots: [
+          { ...bot, id: "default" },
+          { ...bot, id: "reviewer", engine: "pi" },
+          { ...bot, id: "qa", engine: "codex" },
+        ],
+      }));
+      const config = loadLarkWatcherConfig({ configPath, env: { ID: "id", SECRET: "secret" } });
+      assert.deepEqual(config.bots.map((b) => b.engine), [engine, "pi", "codex"]);
+    }
+  });
+
   it("拒绝重复的 bot id 或 larkProfile", () => {
     const dir = createTempDir();
     const cfgPath = join(dir, "bots.json");

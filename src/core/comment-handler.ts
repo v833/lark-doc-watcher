@@ -246,8 +246,10 @@ export class LarkCommentHandler {
       ...(selfOpenId ? { selfOpenId } : {}),
     });
 
+    // Pi 使用独立的会话键，切换引擎时不把其他 CLI 的 ID 当作 Pi 会话路径或前缀。
+    const sessionBotId = botConfig.engine === "pi" ? `pi:${botConfig.id}` : botConfig.id;
     const savedSessionId = this.config.reuseSession
-      ? this.stateStore.getSessionId(botConfig.id, comment.fileToken)
+      ? this.stateStore.getSessionId(sessionBotId, comment.fileToken)
       : undefined;
 
     const invoke = (sessionId?: string) =>
@@ -266,7 +268,7 @@ export class LarkCommentHandler {
       const result = await invoke(savedSessionId);
       if (this.config.reuseSession && result.sessionId) {
         this.stateStore.setSessionId(
-          botConfig.id,
+          sessionBotId,
           comment.fileToken,
           result.sessionId,
         );
@@ -281,11 +283,11 @@ export class LarkCommentHandler {
         console.warn(
           `[会话] bot=${botConfig.name} 在文档 ${comment.fileToken} 的旧会话已失效，清理后重建`,
         );
-        this.stateStore.clearSessionId(botConfig.id, comment.fileToken);
+        this.stateStore.clearSessionId(sessionBotId, comment.fileToken);
         const retryResult = await invoke(undefined);
         if (this.config.reuseSession && retryResult.sessionId) {
           this.stateStore.setSessionId(
-            botConfig.id,
+            sessionBotId,
             comment.fileToken,
             retryResult.sessionId,
           );

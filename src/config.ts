@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { parse as parseDotenv } from "dotenv";
 import { z } from "zod";
-import type { CliEngineId } from "./cli/types.js";
+import { CLI_ENGINES, type CliEngineId } from "./cli/types.js";
 import type { LarkFileType } from "./lark/types.js";
 
 const BotEntrySchema = z.object({
@@ -16,7 +16,7 @@ const BotEntrySchema = z.object({
   appSecretEnv: z.string().trim().min(1, "appSecretEnv 不能为空"),
   /** lark-cli profile 名称，缺省与 id 一致。 */
   larkProfile: z.string().trim().min(1).optional(),
-  engine: z.enum(["claude", "codex", "agy"]).optional(),
+  engine: z.enum(CLI_ENGINES).optional(),
   cwd: z.string().trim().min(1).optional(),
   role: z.string().trim().min(1).default("飞书文档 AI 协作助手"),
   systemPrompt: z.string().trim().optional(),
@@ -39,7 +39,7 @@ const WatcherFileConfigSchema = z.object({
   allowedFileTokens: z.array(z.string().trim().min(1)).default([]),
   cli: z
     .object({
-      engine: z.enum(["claude", "codex", "agy"]).default("claude"),
+      engine: z.enum(CLI_ENGINES).default("claude"),
       cwd: z.string().trim().min(1).default("."),
       timeoutMs: z.number().int().min(5_000).default(300_000),
       proxy: z.string().trim().optional(),

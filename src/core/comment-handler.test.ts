@@ -202,6 +202,34 @@ describe("LarkCommentHandler", () => {
     assert.equal(calls[1]?.sessionId, "sess_ceo_1");
   });
 
+  it("切换到 Pi 不覆盖其他引擎的会话，同一文档的追评仅续用 Pi 会话", async () => {
+    const statePath = createTempStatePath();
+    const stateStore = new StateStore(statePath);
+    const botConfig = makeBotConfig();
+    botConfig.engine = "pi";
+    stateStore.setSessionId(botConfig.id, "doc_1", "old-session");
+    const bot = new FakeLarkBot();
+    const calls: CommentExecutionRequest[] = [];
+    const handler = new LarkCommentHandler({
+      config: makeWatcherConfig(statePath),
+      stateStore,
+      executeAgent: async (request) => {
+        calls.push(request);
+        return { answer: "已处理", sessionId: "pi-session" };
+      },
+    });
+    for (const [index, fileToken] of ["doc_1", "doc_1", "doc_2"].entries()) {
+      await handler.schedule(botConfig, bot, {
+        eventId: `ev_${index}`, fileToken, fileType: "docx", commentId: "c1", replyId: "r1",
+        senderOpenId: "ou_user", senderUnionId: "on_user", mentionedBot: true,
+      });
+    }
+    assert.deepEqual(calls.map((c) => c.sessionId), [undefined, "pi-session", undefined]);
+    assert.equal(stateStore.getSessionId(botConfig.id, "doc_1"), "old-session");
+    assert.match(calls[0]!.prompt, /lark_doc/);
+    assert.doesNotMatch(calls[0]!.prompt, /```bash|media-download/);
+  });
+
   it("stop() 会中止在途任务、跳过失败回复，并仍移除 Typing 表情", async () => {
     const statePath = createTempStatePath();
     const botConfig = makeBotConfig();

@@ -48,7 +48,7 @@
       "appIdEnv": "FEISHU_QA_APP_ID",
       "appSecretEnv": "FEISHU_QA_APP_SECRET",
       "larkProfile": "qa",
-      "engine": "codex",
+      "engine": "pi",
       "role": "QA 工程师，负责测试方案、边界用例与质量审查",
       "systemPrompt": "你是 QA 工程师，聚焦边界场景、风险点与测试验收标准；按评论要求补充文档或输出简洁审查意见。",
       "enabled": true

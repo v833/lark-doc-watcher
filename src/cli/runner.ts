@@ -68,7 +68,7 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
     if (totalChars > 30_000) {
       return Promise.reject(
         new Error(
-          `${adapter.displayName} 的提示词以命令行参数传递（${totalChars} 字符），超过 Windows 约 32K 字符上限；请精简文档/评论内容，或改用 stdin 模式的引擎（claude / codex）`,
+          `${adapter.displayName} 的提示词以命令行参数传递（${totalChars} 字符），超过 Windows 约 32K 字符上限；请精简文档/评论内容，或改用 stdin 模式的引擎（claude / codex / pi）`,
         ),
       );
     }
@@ -165,7 +165,11 @@ function runSingleAttempt(options: RunCliOptions): Promise<CliRunResult> {
           if (event.sessionId) observedSessionId = event.sessionId;
           if (event.stats) observedStats = { ...observedStats, ...event.stats };
           if (event.answer) observedAnswer = event.answer;
-          if (event.complete) observedComplete = true;
+          if (event.complete) {
+            observedComplete = true;
+            // Pi 内部重试成功时，后续完整回答取代前一次 agent_end 的错误。
+            if (adapter.id === "pi" && event.answer) resultError = undefined;
+          }
         } else if (event.type === "error") {
           if (event.sessionId) observedSessionId = event.sessionId;
           resultError = new Error(event.message);
